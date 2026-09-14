@@ -1,7 +1,6 @@
 package cpu
 
 import mem "./../memory"
-import "core:fmt"
 import "core:math/bits"
 
 AddInstruction :: struct {
