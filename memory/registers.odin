@@ -12,37 +12,42 @@ package memory
 	 - PC (Program Counter): Holds the memory address of the next instruction byte to read.
 	 - SP (Stack Pointer): Holds the memory address pointing to the current top of the call stack in RAM.
 */
-Registers :: struct {
-	a:  u8, // accumulator
-	b:  u8,
-	c:  u8,
-	d:  u8,
-	e:  u8,
-	f:  u8, // flags
-	h:  u8, // high pointer
-	l:  u8, // low pointer
+Registers8 :: struct {
+	b:  u8, // 0
+	c:  u8, // 1
+	d:  u8, // 2
+	e:  u8, // 3
+	h:  u8, // 4 high pointer
+	l:  u8, // 5 low pointer
+	hl: u8, // 6
+	a:  u8, // 7
+}
+
+Registers16 :: struct {
 	pc: u16,
 	sp: u16,
 }
 
-Register8 :: enum {
-	a,
+Register8 :: enum u8 {
 	b,
 	c,
 	d,
 	e,
-	f,
 	h,
 	l,
+	hl,
+	a,
 }
 
 Register16 :: enum {
-	pc,
-	sp,
-	af,
+	// these are 2 8-bit registers packed into a 16-bit memory loc/register
 	bc,
 	de,
 	hl,
+
+	// only the following two are physical 16-bit registers
+	sp,
+	pc,
 }
 
 /*
@@ -72,10 +77,10 @@ Flags :: struct {
 }
 
 // Constructor
-init_registers :: proc() -> ^Registers {
-	r, e := new(Registers)
+init_registers8 :: proc() -> ^Registers8 {
+	r, e := new(Registers8)
 	if e != nil {
-		panic("Register init failed")
+		panic("8-bit registers init failed")
 	}
 
 	r^ = {
@@ -84,18 +89,30 @@ init_registers :: proc() -> ^Registers {
 		c  = 0,
 		d  = 0,
 		e  = 0,
-		f  = 0,
 		h  = 0,
 		l  = 0,
-		pc = 0,
-		sp = 0,
+		hl = 0,
 	}
 
 	return r
 }
 
+init_registers16 :: proc() -> ^Registers16 {
+	r16, e := new(Registers16)
+	if e != nil {
+		panic("16-bit registers init failed")
+	}
+
+	r16^ = {
+		sp = 0,
+		pc = 0,
+	}
+
+	return r16
+}
+
 // 8 bit single register accessors
-get_register8 :: proc(r: ^Registers, type: Register8) -> u8 {
+get_register8 :: proc(r: ^Registers8, type: Register8) -> u8 {
 	switch type {
 	case .a:
 		return r.a
@@ -107,8 +124,8 @@ get_register8 :: proc(r: ^Registers, type: Register8) -> u8 {
 		return r.d
 	case .e:
 		return r.e
-	case .f:
-		return r.f
+	case .hl:
+		return r.hl
 	case .h:
 		return r.h
 	case .l:
@@ -118,7 +135,7 @@ get_register8 :: proc(r: ^Registers, type: Register8) -> u8 {
 	}
 }
 
-set_register8 :: proc(r: ^Registers, type: Register8, v: u8) {
+set_register8 :: proc(r: ^Registers8, type: Register8, v: u8) {
 	switch type {
 	case .a:
 		r.a = v
@@ -130,38 +147,35 @@ set_register8 :: proc(r: ^Registers, type: Register8, v: u8) {
 		r.d = v
 	case .e:
 		r.e = v
-	case .f:
-		r.f = v & 0xF0
 	case .h:
 		r.h = v
 	case .l:
 		r.l = v
+	case .hl:
+		r.hl = v
 	case:
 		panic("Bad 8 bit register")
 	}
 }
 
-get_register16 :: proc(r: ^Registers, type: Register16) -> u16 {
+get_register16 :: proc(r: ^Registers8, r16: ^Registers16, type: Register16, f: u8) -> u16 {
 	switch type {
 	case .bc:
 		return u16(r.b) << 8 | u16(r.c)
 	case .de:
 		return u16(r.d) << 8 | u16(r.e)
-	case .af:
-		// The bottom 4 bits of F are always zero on the LR35902
-		return u16(r.a) << 8 | u16(r.f & 0xF0)
+	case .sp:
+		return r16.pc
+	case .pc:
+		return r16.pc
 	case .hl:
 		return u16(r.h) << 8 | u16(r.l)
-	case .pc:
-		return r.pc
-	case .sp:
-		return r.sp
 	case:
 		panic("Bad 16 bit register")
 	}
 }
 
-set_register16 :: proc(r: ^Registers, type: Register16, v: u16) {
+set_register16 :: proc(r: ^Registers8, r16: ^Registers16, type: Register16, v: u16) {
 	// hi_mask := u16(0xFF00) // 11111111 00000000 high 8 bits untouched, low 8 bits set to 0
 	// lo_mask := u16(0xFF) // 00000000 11111111 high 8 bits set to 0, low 8 bits untouched
 	hi := u8(v >> 8) // equivalent to applying hi_mask
@@ -171,41 +185,18 @@ set_register16 :: proc(r: ^Registers, type: Register16, v: u16) {
 	case .bc:
 		r.b = hi
 		r.c = lo
-	case .pc:
-		r.pc = v
-	case .sp:
-		r.sp = v
 	case .de:
 		r.d = hi
 		r.e = lo
 	case .hl:
 		r.h = hi
 		r.l = lo
-	case .af:
-		r.a = hi
-		r.f = lo & 0xF0 // discard the lower 4 bits in F
+	case .sp:
+		r16.sp = v
+	case .pc:
+		r16.pc = v
 	case:
 		panic("Bad 16 bit registers")
 
 	}
-}
-
-get_flags :: proc(r: ^Registers, f: ^Flags) {
-	fbit := get_register8(r, Register8.f)
-	f.zero = ((fbit >> FlagBit.Zero) & 1) != 0
-	f.subtraction = ((fbit >> FlagBit.Subtraction) & 1) != 0
-	f.half_carry = ((fbit >> FlagBit.HalfCarry) & 1) != 0
-	f.carry = ((fbit >> FlagBit.Carry) & 1) != 0
-}
-
-set_flag :: proc(r: ^Registers, bit: FlagBit) {
-	r.f |= (1 << u8(bit))
-}
-
-unset_flag :: proc(r: ^Registers, bit: FlagBit) {
-	r.f &= ~u8(1 << u8(bit))
-}
-
-is_flag_set :: proc(r: ^Registers, bit: FlagBit) -> bool {
-	return ((r.f >> u8(bit)) & 1) == 1
 }
