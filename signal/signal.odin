@@ -33,9 +33,9 @@ deinit_signalbus :: proc(s: ^SignalBus) {
 }
 
 set_flag :: proc(s: ^SignalBus, flag: SFlags) {
-	s.flag = s.flag | (1 << flag)
+	s.flag = s.flag | (1 << u8(flag))
 }
 
 is_flag_set :: proc(s: ^SignalBus, flag: SFlags) -> bool {
-	return ((s.flag >> flag) & 1) == 1
+	return ((s.flag >> u8(flag)) & 1) == 1
 }

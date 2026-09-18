@@ -54,18 +54,18 @@ init_gb :: proc() -> ^GB {
 
 get_iflags :: proc(g: ^GB, f: ^IFlag) {
 	f.vblank = g.iflag & 1 == 1
-	f.lcdstat = ((g.iflag >> IFlags.LcdStat) & 1) == 1
-	f.timer = ((g.iflag >> IFlags.Timer) & 1) == 1
-	f.serial = ((g.iflag >> IFlags.Serial) & 1) == 1
-	f.joypad = ((g.iflag >> IFlags.Joypad) & 1) == 1
+	f.lcdstat = ((g.iflag >> u8(IFlags.LcdStat)) & 1) == 1
+	f.timer = ((g.iflag >> u8(IFlags.Timer)) & 1) == 1
+	f.serial = ((g.iflag >> u8(IFlags.Serial)) & 1) == 1
+	f.joypad = ((g.iflag >> u8(IFlags.Joypad)) & 1) == 1
 }
 
 set_iflag :: proc(g: ^GB, flag: IFlags) {
-	g.iflag = g.iflag | (1 << flag)
+	g.iflag = g.iflag | (1 << u8(flag))
 }
 
 is_iflag_set :: proc(g: ^GB, flag: IFlags) -> bool {
-	return ((g.iflag >> flag) & 1) == 1
+	return ((g.iflag >> u8(flag)) & 1) == 1
 }
 
 deinit_gb :: proc(g: ^GB) {

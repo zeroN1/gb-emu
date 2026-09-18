@@ -41,10 +41,10 @@ deinit_cpu :: proc(c: ^Cpu) {
 
 get_flags :: proc(c: ^Cpu, f: ^M.Flags) {
 	fbit := c.f
-	f.zero = ((fbit >> M.FlagBit.Zero) & 1) != 0
-	f.subtraction = ((fbit >> M.FlagBit.Subtraction) & 1) != 0
-	f.half_carry = ((fbit >> M.FlagBit.HalfCarry) & 1) != 0
-	f.carry = ((fbit >> M.FlagBit.Carry) & 1) != 0
+	f.zero = ((fbit >> u8(M.FlagBit.Zero)) & 1) != 0
+	f.subtraction = ((fbit >> u8(M.FlagBit.Subtraction)) & 1) != 0
+	f.half_carry = ((fbit >> u8(M.FlagBit.HalfCarry)) & 1) != 0
+	f.carry = ((fbit >> u8(M.FlagBit.Carry)) & 1) != 0
 }
 
 set_flag :: proc(c: ^Cpu, bit: M.FlagBit) {
