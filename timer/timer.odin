@@ -56,11 +56,14 @@ package timer
 	This is the famous DIV write glitch on the Game Boy.
 */
 
+import "core:math/bits"
+
 Timer :: struct {
 	ic:   u16, // the internal 16-bit counter
 	div:  u8,
 	tac:  u8,
 	tima: u8,
+	tma:  u8,
 }
 
 ClockFrequencies :: enum u32 {
@@ -104,4 +107,26 @@ get_selected_clock :: proc(t: ^Timer) -> u32 {
 
 	sel := u8(t.tac & 0x03)
 	return u32(ClockFrequencies(sel))
+}
+
+get_tma :: proc(t: ^Timer) -> u8 {
+	return t.tma
+}
+
+set_tma :: proc(t: ^Timer, v: u8) {
+	t.tma = v
+}
+
+inc_tima :: proc(t: ^Timer) -> (u8, bool) {
+	if !is_tac_enabled(t) do return u8(0), false
+
+	v, overflowed := bits.overflowing_add(t.tima, 1)
+	t.tima = v
+
+	if overflowed {
+		t.tima = t.tma
+		v = t.tima
+	}
+
+	return v, overflowed
 }

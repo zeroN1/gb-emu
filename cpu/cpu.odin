@@ -1,7 +1,7 @@
 package cpu
 
 import M "../memory"
-import "core:math/bits"
+import "core:fmt"
 
 
 Cpu :: struct {
@@ -31,12 +31,9 @@ deinit_cpu :: proc(c: ^Cpu) {
 	c.r = nil
 	free(c.r16)
 	c.r16 = nil
-	free(c.mmu)
-	c.mmu = nil
 
 	ensure(c.r == nil, "failed 8-bit register deinit")
 	ensure(c.r16 == nil, "failed 16-bit register deinit")
-	ensure(c.mmu == nil, "failed mmu deinit")
 
 	free(c)
 }
@@ -110,7 +107,8 @@ execute :: proc(c: ^Cpu, opcode: u8) {
 		// block 1 command
 		exe_block1_cmd(c, y, z)
 	case 2:
-	// block 2 command
+		// block 2 command
+		exe_block2_cmd(c, y, z)
 	case 3:
 	// block 3 command
 	case:
@@ -134,6 +132,28 @@ exe_block1_cmd :: proc(c: ^Cpu, y: u8, z: u8) {
 
 }
 
-exe_block2_cmd :: proc(c: ^Cpu, y: u8, z: u8) {}
+exe_block2_cmd :: proc(c: ^Cpu, y: u8, z: u8) {
+	src := M.Register8(z)
+	switch y {
+	case 0:
+		ADD(c, src)
+	case 1:
+		ADC(c, src)
+	case 2:
+		SUB(c, src)
+	case 3:
+		SBC(c, src)
+	case 4:
+		AND(c, src)
+	case 5:
+		XOR(c, src)
+	case 6:
+		OR(c, src)
+	case 7:
+		CP(c, src)
+	case:
+		panic(fmt.tprintf("unknown block2 instruction: y = %d, z = %d", y, z))
+	}
+}
 
 exe_block3_cmd :: proc(c: ^Cpu, y: u8, z: u8) {}
