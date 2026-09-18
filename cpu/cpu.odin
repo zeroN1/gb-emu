@@ -1,15 +1,16 @@
 package cpu
 
 import M "../memory"
+import S "../signal"
 import "core:fmt"
 
-
 Cpu :: struct {
-	f:   u8, // flag bit
-	r:   ^M.Registers8,
-	r16: ^M.Registers16,
-	pc:  u16,
-	mmu: ^M.Mmu,
+	f:      u8, // flag bit
+	r:      ^M.Registers8,
+	r16:    ^M.Registers16,
+	pc:     u16,
+	mmu:    ^M.Mmu,
+	signal: ^S.SignalBus,
 }
 
 init_cpu :: proc() -> ^Cpu {

@@ -2,18 +2,19 @@ package main
 
 import C "cpu"
 import M "memory"
+import S "signal"
 import T "timer"
+
 /*
 	An application wrapper that encapsulates the entire
 	gameboy handheld and its component parts
 */
 GB :: struct {
-	cpu:   ^C.Cpu,
-	r8:    ^M.Registers8,
-	r16:   ^M.Registers16,
-	mmu:   ^M.Mmu,
-	timer: ^T.Timer,
-	iflag: u8, // interupt flag
+	cpu:    ^C.Cpu,
+	mmu:    ^M.Mmu,
+	timer:  ^T.Timer,
+	iflag:  u8, // interupt flag
+	signal: ^S.SignalBus,
 	// TODO: add apu, ppu and other components
 }
 
@@ -39,16 +40,14 @@ IFlag :: struct {
 
 init_gb :: proc() -> ^GB {
 	g, err := new(GB)
-	g.r8 = new(M.Registers8)
-	g.r16 = new(M.Registers16)
-	g.mmu = new(M.Mmu)
-	g.timer = new(T.Timer)
+	g.mmu = M.init_mmu()
+	g.timer = T.init_timer()
+	g.signal = S.init_signalbus()
+	g.cpu = C.init_cpu()
 
-	g.cpu = new(C.Cpu)
-	g.cpu.r = g.r8
-	g.cpu.r16 = g.r16
-	g.cpu.mmu = g.mmu
-	g.mmu.timer = g.timer
+	g.mmu.signal = g.signal
+	g.timer.signal = g.signal
+	g.cpu.signal = g.signal
 
 	return g
 }
@@ -72,6 +71,7 @@ is_iflag_set :: proc(g: ^GB, flag: IFlags) -> bool {
 deinit_gb :: proc(g: ^GB) {
 	defer free(g)
 
+	S.deinit_signalbus(g.signal)
 	M.deinit_mmu(g.mmu)
 	C.deinit_cpu(g.cpu)
 	T.deinit_timer(g.timer)

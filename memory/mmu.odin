@@ -68,6 +68,7 @@ package memory
 
 */
 
+import S "../signal"
 import "../timer"
 
 Mmu :: struct {
@@ -81,7 +82,7 @@ Mmu :: struct {
 	ie:               u8, // interupt enable bitmask
 	current_rom_bank: u16,
 	timer:            ^timer.Timer,
-
+	signal:           ^S.SignalBus,
 	// TODO: add apu, ppu, io(joypad),
 }
 
