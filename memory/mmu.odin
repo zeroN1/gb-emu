@@ -99,6 +99,11 @@ deinit_mmu :: proc(m: ^Mmu) {
 	free(m)
 }
 
+// entry to MMU loop iteration; return consumed M-cycles
+step_mmu :: proc(m: ^Mmu) -> u32 {
+	return u32(0)
+}
+
 io_read :: proc(m: ^Mmu, addr: u16) -> u8 {
 	switch addr {
 	case 0xFE_A0 ..= 0xFE_FF:
@@ -110,8 +115,9 @@ io_read :: proc(m: ^Mmu, addr: u16) -> u8 {
 		return u8(0)
 	case 0xFF_01 ..= 0xFF_02:
 		// Reads serial data bytes or link-cable transfer status flags
-		// TODO: implement
-		return u8(0)
+		// Bits 1–6 of $FF02 are unused and always read back as 1s (0x7E)
+		return m.ioreg[u8(0x02)]
+
 	case 0xFF_04 ..= 0xFF_07:
 		// Returns live timer values, such as the current upper bits of the divider counter (DIV),
 		// active timer counter (TIMA), timer modulo (TMA), or control settings (TAC)
@@ -140,7 +146,50 @@ io_read :: proc(m: ^Mmu, addr: u16) -> u8 {
 	}
 }
 
-read :: proc(m: ^Mmu, addr: u16) -> u8 {
+io_write :: proc(m: ^Mmu, addr: u16, v: u8) {
+	switch addr {
+	case 0xFE_A0 ..= 0xFE_FF:
+	// garbage; always return this value
+
+	case 0xFF_00:
+	// TODO: implement
+
+	case 0xFF_01 ..= 0xFF_02:
+		// Write to Serial Transfer
+		if addr == 0xFF_02 {
+			is_bit7_set := ((v >> u8(7)) & 1) == 1
+			if is_bit7_set {
+				m.ioreg[0x02] = v | 0x7E // mask bits 1-6 to 1 since unused
+				m.signal.cflags += {S.SCFlags.SerialWrite}
+				// The Serial component starts its internal 512 T-Cycle countdown.
+				// Once 512 cycles elapse, Serial updates io_reg[0x02] to clear Bit 7 (SC &= ~0x80) and sets .Serial on the SignalBus.
+			}
+		} else {
+			// write to 0xFF_01 = SB
+			m.ioreg[0x01] = v
+		}
+
+	case 0xFF_04 ..= 0xFF_07:
+	// TODO: implement
+
+	case 0xFF_10 ..= 0xFF_3F:
+	// APU
+	// TODO: implement
+
+	case 0xFF_40 ..= 0xFF_4B:
+	// PPU
+	// TODO: implement
+
+
+	case 0xFF_FF:
+	// TODO: check if we need IF register separately or does it work
+
+	case:
+		panic("memory address out of range")
+	}
+}
+
+read_mmu :: proc(m: ^Mmu, addr: u16) -> u8 {
 	switch addr {
 	case 0x00_00 ..= 0x3F_FF:
 		return m.rom[addr] // Bank 0
@@ -165,6 +214,7 @@ read :: proc(m: ^Mmu, addr: u16) -> u8 {
 		return io_read(m, addr)
 	}
 }
+
 
 // write_mem :: proc(m: ^Mmu, add: u16, v: u8) {
 // 	m.mem[add] = v

@@ -7,16 +7,23 @@ SignalBus :: struct {
 		Bits: [ 	7 6 5 	| 		4 		| 		3 		| 		2 		| 		1		 | 		0 		]
 					unused	|		joypad	|		serial	|		timer	|		Lcd Stat |		VBlank		
 	*/
-	flag: u8,
+	flag:   u8,
+	cflags: bit_set[SCFlags],
 }
 
-// same as IFlags
-SFlags :: enum u8 {
-	VBlank = 0,
+// same as IFlags and duplicates IFlags
+SIFlags :: enum u8 {
+	VBlank,
 	LcdStat,
 	Timer,
 	Serial,
 	Joypad,
+}
+
+// used to signal between components for bi-directional messaging
+// these are cases that are not covered by interupt flags
+SCFlags :: enum u8 {
+	SerialWrite,
 }
 
 init_signalbus :: proc() -> ^SignalBus {
@@ -28,14 +35,39 @@ init_signalbus :: proc() -> ^SignalBus {
 	return s
 }
 
+step_signal :: proc(s: ^SignalBus) -> u32 {
+	return u32(0)
+}
+
 deinit_signalbus :: proc(s: ^SignalBus) {
 	free(s)
 }
 
-set_flag :: proc(s: ^SignalBus, flag: SFlags) {
+set_flag :: proc(s: ^SignalBus, flag: SIFlags) {
 	s.flag = s.flag | (1 << u8(flag))
 }
 
-is_flag_set :: proc(s: ^SignalBus, flag: SFlags) -> bool {
+is_flag_set :: proc(s: ^SignalBus, flag: SIFlags) -> bool {
 	return ((s.flag >> u8(flag)) & 1) == 1
+}
+
+get_flags :: proc(s: ^SignalBus) -> bit_set[SIFlags] {
+	set: bit_set[SIFlags]
+	if is_flag_set(s, SIFlags.VBlank) {
+		set += {.VBlank}
+	}
+	if is_flag_set(s, SIFlags.LcdStat) {
+		set += {.LcdStat}
+	}
+	if is_flag_set(s, SIFlags.Timer) {
+		set += {.Timer}
+	}
+	if is_flag_set(s, SIFlags.Serial) {
+		set += {.Serial}
+	}
+	if is_flag_set(s, SIFlags.Joypad) {
+		set += {.Joypad}
+	}
+
+	return set
 }

@@ -117,6 +117,12 @@ execute :: proc(c: ^Cpu, opcode: u8) {
 	}
 }
 
+// after each execution block, track total
+// cycles and return at the end
+step_cpu :: proc(c: ^Cpu) -> u32 {
+	return u32(0)
+}
+
 exe_block0_cmd :: proc(c: ^Cpu, y: u8, z: u8) {}
 
 exe_block1_cmd :: proc(c: ^Cpu, y: u8, z: u8) {

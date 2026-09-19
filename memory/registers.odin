@@ -165,7 +165,7 @@ get_register16 :: proc(r: ^Registers8, r16: ^Registers16, type: Register16, f: u
 	case .de:
 		return u16(r.d) << 8 | u16(r.e)
 	case .sp:
-		return r16.pc
+		return r16.sp
 	case .pc:
 		return r16.pc
 	case .hl:

@@ -76,3 +76,12 @@ deinit_gb :: proc(g: ^GB) {
 	C.deinit_cpu(g.cpu)
 	T.deinit_timer(g.timer)
 }
+
+step_gb :: proc(g: ^GB) {
+	// calls the step function for each component like CPU, MMU, APU, PPU, etc.,.
+	// the order of execution is crucial and specific to GB
+	// track the M-cycles of each step for SerialTransfer and Timer interfaces
+	// that depend on M-cycle based counters
+	// ideally, return an Error Union or nil from this outermost/master step proc
+	// to decide on whether to stop the emulation loop or continue
+}
