@@ -1,5 +1,7 @@
 package signal
 
+import "../system"
+
 SignalBus :: struct {
 	/*
 		Follows the same flag bitmask as iflag in GB
@@ -7,8 +9,9 @@ SignalBus :: struct {
 		Bits: [ 	7 6 5 	| 		4 		| 		3 		| 		2 		| 		1		 | 		0 		]
 					unused	|		joypad	|		serial	|		timer	|		Lcd Stat |		VBlank		
 	*/
-	flag:   u8,
-	cflags: bit_set[SCFlags],
+	flag:      u8,
+	cflags:    bit_set[SCFlags],
+	container: ^system.Container,
 }
 
 // same as IFlags and duplicates IFlags
@@ -26,11 +29,13 @@ SCFlags :: enum u8 {
 	SerialWrite,
 }
 
-init_signalbus :: proc() -> ^SignalBus {
+init_signalbus :: proc(container: ^system.Container) -> ^SignalBus {
 	s, err := new(SignalBus)
 	if err != nil {
 		panic("failed signal bus init")
 	}
+
+	s.container = container
 
 	return s
 }
@@ -45,6 +50,10 @@ deinit_signalbus :: proc(s: ^SignalBus) {
 
 set_flag :: proc(s: ^SignalBus, flag: SIFlags) {
 	s.flag = s.flag | (1 << u8(flag))
+}
+
+unset_flag :: proc(s: ^SignalBus, flag: SIFlags) {
+	s.flag = s.flag & ~u8(1 << u8(flag))
 }
 
 is_flag_set :: proc(s: ^SignalBus, flag: SIFlags) -> bool {

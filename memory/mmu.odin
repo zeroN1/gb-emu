@@ -1,5 +1,6 @@
 package memory
 
+import "core:time"
 // MMU - Memory Management Unit
 // The central abstraction that controls I/O to and from the main
 // RAM (also ROM?) that is 64KB in size
@@ -69,6 +70,7 @@ package memory
 */
 
 import S "../signal"
+import Sys "../system"
 import "../timer"
 
 Mmu :: struct {
@@ -81,16 +83,17 @@ Mmu :: struct {
 	ioreg:            [128]u8, // I/O Register
 	ie:               u8, // interupt enable bitmask
 	current_rom_bank: u16,
-	timer:            ^timer.Timer,
-	signal:           ^S.SignalBus,
+	container:        ^Sys.Container,
 	// TODO: add apu, ppu, io(joypad),
 }
 
-init_mmu :: proc() -> ^Mmu {
+init_mmu :: proc(container: ^Sys.Container) -> ^Mmu {
 	m, err := new(Mmu)
 	if err != nil {
 		panic("mmu init failed")
 	}
+
+	m.container = container
 
 	return m
 }
@@ -106,42 +109,48 @@ step_mmu :: proc(m: ^Mmu) -> u32 {
 
 io_read :: proc(m: ^Mmu, addr: u16) -> u8 {
 	switch addr {
+	case 0xFE_00 ..= 0xFE_9F:
+		return m.oam[addr - u16(0xFE_00)]
+
 	case 0xFE_A0 ..= 0xFE_FF:
 		// garbage; always return this value
 		return u8(0xFF)
+
 	case 0xFF_00:
 		// Joypad; check buttons and returns states (pressed or not)
-		// TODO: implement
-		return u8(0)
-	case 0xFF_01 ..= 0xFF_02:
-		// Reads serial data bytes or link-cable transfer status flags
-		// Bits 1–6 of $FF02 are unused and always read back as 1s (0x7E)
-		return m.ioreg[u8(0x02)]
+		return m.ioreg[u8(0x00)]
 
-	case 0xFF_04 ..= 0xFF_07:
-		// Returns live timer values, such as the current upper bits of the divider counter (DIV),
-		// active timer counter (TIMA), timer modulo (TMA), or control settings (TAC)
-		// TODO: implement
-		return u8(0)
-	case 0xFF_10 ..= 0xFF_3F:
-		// APU
-		// Returns active sound register settings, envelope values, or raw wave pattern RAM data for channels 1 through 4
-		// TODO: implement
-		return u8(0)
-	case 0xFF_40 ..= 0xFF_4B:
-		// PPU
-		// Reads display control flags (LCDC), current scanline positions (LY), display status modes (STAT),
-		// background palette settings (BGP), or scroll positions (SCX, SCY)
-		// TODO: implement
-		return u8(0)
+	case 0xFF_01:
+		return m.ioreg[u8(0x01)] // SB
 
+	case 0xFF_02:
+		return m.ioreg[u8(0x02)] // SC
+
+	case 0xFF_04:
+		// Returns top 8 bits of internal DIV counter
+		t := cast(^timer.Timer)m.container.timer
+		return timer.get_div(t)
+
+	case 0xFF_0F:
+		return m.ioreg[0x0F] | 0xE0 // IF top 3 bits always 1
+
+	case 0xFF_00 ..= 0xFF_4B:
+		// (timer, apu, ppu)
+		return m.ioreg[addr - u16(0xFF_00)]
+
+	case 0xFF_4C ..= 0xFF_7F:
+		// unmapped
+		return u8(0xFF)
+
+	case 0xFF_80 ..= 0xFF_FE:
+		// hram
+		return m.hram[addr - u16(0xFF_80)]
 
 	case 0xFF_FF:
-		// TODO: check if we need IF register separately or does it work
-		return m.ie
+		return m.ie // IE
 
 	case:
-		panic("memory address out of range")
+		return u8(0xFF)
 
 	}
 }
@@ -160,7 +169,8 @@ io_write :: proc(m: ^Mmu, addr: u16, v: u8) {
 			is_bit7_set := ((v >> u8(7)) & 1) == 1
 			if is_bit7_set {
 				m.ioreg[0x02] = v | 0x7E // mask bits 1-6 to 1 since unused
-				m.signal.cflags += {S.SCFlags.SerialWrite}
+				signal := cast(^S.SignalBus)m.container.signal
+				signal.cflags += {S.SCFlags.SerialWrite}
 				// The Serial component starts its internal 512 T-Cycle countdown.
 				// Once 512 cycles elapse, Serial updates io_reg[0x02] to clear Bit 7 (SC &= ~0x80) and sets .Serial on the SignalBus.
 			}

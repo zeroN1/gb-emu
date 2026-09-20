@@ -55,18 +55,21 @@ package peripheral
 */
 
 import S "../signal"
+import Sys "../system"
 import "core:fmt"
 
 SerialTransfer :: struct {
-	signal:    ^S.SignalBus,
 	rem_cycle: u32, // a countdown for remaining cycles
+	container: ^Sys.Container,
 }
 
-init_serialtransfer :: proc() -> ^SerialTransfer {
+init_serialtransfer :: proc(container: ^Sys.Container) -> ^SerialTransfer {
 	s, err := new(SerialTransfer)
 	if err != nil {
 		panic("serial transfer inital failed")
 	}
+
+	s.container = container
 
 	return s
 }
@@ -77,13 +80,15 @@ deinit_serialtransfer :: proc(s: ^SerialTransfer) {
 
 // treat chunk as ASCII bytes
 write_serial :: proc(s: ^SerialTransfer, chunk: u8) {
-	fmt.printf("%c ", chunk)
-	s.signal.cflags -= {.SerialWrite}
-	S.set_flag(s.signal, S.SIFlags.Serial)
+	fmt.printf("%c ", chunk) // dumping to stdout is considered transfer
+	signal := cast(^S.SignalBus)s.container.signal
+	signal.cflags -= {.SerialWrite}
+	S.unset_flag(signal, S.SIFlags.Serial) // set to 0 to indicate transfer done
 }
 
 step_serial :: proc(s: ^SerialTransfer, cpu_steps: u32) -> u32 {
-	if S.SCFlags.SerialWrite in s.signal.cflags {
+	signal := cast(^S.SignalBus)s.container.signal
+	if S.SCFlags.SerialWrite in signal.cflags {
 		// 0x81 written to $FF02;
 	}
 

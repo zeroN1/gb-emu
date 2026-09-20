@@ -2,27 +2,27 @@ package cpu
 
 import M "../memory"
 import S "../signal"
+import Sys "../system"
 import "core:fmt"
 
 Cpu :: struct {
-	f:      u8, // flag bit
-	r:      ^M.Registers8,
-	r16:    ^M.Registers16,
-	pc:     u16,
-	mmu:    ^M.Mmu,
-	signal: ^S.SignalBus,
+	f:         u8, // flag bit
+	r:         ^M.Registers8,
+	r16:       ^M.Registers16,
+	pc:        u16,
+	container: ^Sys.Container,
 }
 
-init_cpu :: proc() -> ^Cpu {
+init_cpu :: proc(container: ^Sys.Container) -> ^Cpu {
 	c, e := new(Cpu)
 	if e != nil {
 		panic("Cpu init failed")
 	}
+	c.container = container
 	c.r = M.init_registers8()
 	c.r16 = M.init_registers16()
 	c.f = 0
 	c.pc = 0
-	c.mmu = M.init_mmu()
 
 	return c
 }

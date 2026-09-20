@@ -24,6 +24,7 @@ package peripheral
 */
 
 import S "../signal"
+import Sys "../system"
 import "core:math/bits"
 
 JoypadInput :: enum u8 {
@@ -38,9 +39,9 @@ JoypadInput :: enum u8 {
 }
 
 Joypad :: struct {
-	flag:     u8,
-	selected: bit_set[JoypadInput],
-	signal:   ^S.SignalBus,
+	flag:      u8,
+	selected:  bit_set[JoypadInput],
+	container: ^Sys.Container,
 }
 
 
@@ -49,11 +50,13 @@ JoypadInSelector :: enum u8 {
 	Buttons,
 }
 
-init_joypad :: proc() -> ^Joypad {
+init_joypad :: proc(container: ^Sys.Container) -> ^Joypad {
 	j, err := new(Joypad)
 	if err != nil {
 		panic("joypad init failed")
 	}
+
+	j.container = container
 
 	return j
 }
@@ -123,7 +126,8 @@ write_joypad :: proc(j: ^Joypad, v: u8) {
 		new_bit := (new_v >> u8(i)) & 1
 
 		if old_bit == 1 && new_bit == 0 {
-			S.set_flag(j.signal, S.SIFlags.Joypad)
+			signal := cast(^S.SignalBus)j.container.signal
+			S.set_flag(signal, S.SIFlags.Joypad)
 			break
 		}
 	}

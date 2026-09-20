@@ -56,16 +56,16 @@ package timer
 	This is the famous DIV write glitch on the Game Boy.
 */
 
-import S "../signal"
+import "../system"
 import "core:math/bits"
 
 Timer :: struct {
-	ic:     u16, // the internal 16-bit counter
-	div:    u8,
-	tac:    u8,
-	tima:   u8,
-	tma:    u8,
-	signal: ^S.SignalBus,
+	ic:        u16, // the internal 16-bit counter
+	div:       u8,
+	tac:       u8,
+	tima:      u8,
+	tma:       u8,
+	container: ^system.Container,
 }
 
 ClockFrequencies :: enum u32 {
@@ -75,11 +75,13 @@ ClockFrequencies :: enum u32 {
 	Three = u32(16_384),
 }
 
-init_timer :: proc() -> ^Timer {
+init_timer :: proc(container: ^system.Container) -> ^Timer {
 	t, err := new(Timer)
 	if err != nil {
 		panic("timer init failed")
 	}
+
+	t.container = container
 
 	return t
 }
