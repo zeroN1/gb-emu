@@ -1,9 +1,11 @@
 package main
 
 import "core:fmt"
-import mem "memory"
+
 
 main :: proc() {
 	fmt.println("Starting emulator")
+	gb := init_gb()
 
+	defer deinit_gb(gb)
 }

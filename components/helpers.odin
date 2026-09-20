@@ -1,0 +1,27 @@
+package components
+
+import "../system"
+
+get_cpu :: proc(c: ^system.Container) -> ^Cpu {
+	return cast(^Cpu)c.cpu
+}
+
+get_mmu :: proc(c: ^system.Container) -> ^Mmu {
+	return cast(^Mmu)c.mmu
+}
+
+get_timer :: proc(c: ^system.Container) -> ^Timer {
+	return cast(^Timer)c.timer
+}
+
+get_signalbus :: proc(c: ^system.Container) -> ^SignalBus {
+	return cast(^SignalBus)c.signal
+}
+
+get_serialtransfer :: proc(c: ^system.Container) -> ^SerialTransfer {
+	return cast(^SerialTransfer)c.st
+}
+
+get_joypad :: proc(c: ^system.Container) -> ^Joypad {
+	return cast(^Joypad)c.jpad
+}

@@ -1,20 +1,21 @@
 package main
 
-import C "cpu"
-import M "memory"
-import S "signal"
-import T "timer"
+import Comp "./components"
+import "./system"
 
 /*
 	An application wrapper that encapsulates the entire
 	gameboy handheld and its component parts
 */
 GB :: struct {
-	cpu:    ^C.Cpu,
-	mmu:    ^M.Mmu,
-	timer:  ^T.Timer,
-	iflag:  u8, // interupt flag
-	signal: ^S.SignalBus,
+	iflag:     u8, // interupt flag
+	cpu:       ^Comp.Cpu,
+	mmu:       ^Comp.Mmu,
+	timer:     ^Comp.Timer,
+	signal:    ^Comp.SignalBus,
+	jpad:      ^Comp.Joypad,
+	st:        ^Comp.SerialTransfer,
+	container: ^system.Container,
 	// TODO: add apu, ppu and other components
 }
 
@@ -40,14 +41,27 @@ IFlag :: struct {
 
 init_gb :: proc() -> ^GB {
 	g, err := new(GB)
-	g.mmu = M.init_mmu()
-	g.timer = T.init_timer()
-	g.signal = S.init_signalbus()
-	g.cpu = C.init_cpu()
+	if err != nil {
+		panic("gb init failed")
+	}
+	container, cerr := new(system.Container)
+	if cerr != nil {
+		panic("container init failed")
+	}
 
-	g.mmu.signal = g.signal
-	g.timer.signal = g.signal
-	g.cpu.signal = g.signal
+	g.mmu = Comp.init_mmu(container)
+	g.timer = Comp.init_timer(container)
+	g.signal = Comp.init_signalbus(container)
+	g.jpad = Comp.init_joypad(container)
+	g.cpu = Comp.init_cpu(container)
+	g.st = Comp.init_serialtransfer(container)
+
+	container.cpu = g.cpu
+	container.jpad = g.jpad
+	container.mmu = g.mmu
+	container.signal = g.signal
+	container.st = g.st
+	container.timer = g.timer
 
 	return g
 }
@@ -71,10 +85,12 @@ is_iflag_set :: proc(g: ^GB, flag: IFlags) -> bool {
 deinit_gb :: proc(g: ^GB) {
 	defer free(g)
 
-	S.deinit_signalbus(g.signal)
-	M.deinit_mmu(g.mmu)
-	C.deinit_cpu(g.cpu)
-	T.deinit_timer(g.timer)
+	Comp.deinit_signalbus(g.signal)
+	Comp.deinit_mmu(g.mmu)
+	Comp.deinit_joypad(g.jpad)
+	Comp.deinit_serialtransfer(g.st)
+	Comp.deinit_cpu(g.cpu)
+	Comp.deinit_timer(g.timer)
 }
 
 step_gb :: proc(g: ^GB) {
