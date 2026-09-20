@@ -128,7 +128,7 @@ io_read :: proc(m: ^Mmu, addr: u16) -> u8 {
 
 	case 0xFF_04:
 		// Returns top 8 bits of internal DIV counter
-		t := cast(^Timer)m.container.timer
+		t := get_timer(m.container)
 		return get_div(t)
 
 	case 0xFF_0F:
@@ -159,7 +159,7 @@ io_write :: proc(m: ^Mmu, addr: u16, v: u8) {
 	switch addr {
 	case 0xFF_00:
 		// Joypad write
-		jpad := cast(^Joypad)m.container.jpad
+		jpad := get_joypad(m.container)
 		write_joypad(jpad, v)
 		m.ioreg[0x00] = read_joypad(jpad)
 

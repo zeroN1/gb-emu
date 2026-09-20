@@ -80,13 +80,13 @@ deinit_serialtransfer :: proc(s: ^SerialTransfer) {
 // treat chunk as ASCII bytes
 write_serial :: proc(s: ^SerialTransfer, chunk: u8) {
 	fmt.printf("%c ", chunk) // dumping to stdout is considered transfer
-	signal := cast(^SignalBus)s.container.signal
+	signal := get_signalbus(s.container)
 	signal.cflags -= {.SerialWrite}
 	unset_flag_signal(signal, .Serial) // set to 0 to indicate transfer done
 }
 
 step_serial :: proc(s: ^SerialTransfer, cpu_steps: u32) -> u32 {
-	signal := cast(^SignalBus)s.container.signal
+	signal := get_signalbus(s.container)
 	if .SerialWrite in signal.cflags {
 		// 0x81 written to $FF02;
 	}

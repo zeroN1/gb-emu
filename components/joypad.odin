@@ -125,7 +125,7 @@ write_joypad :: proc(j: ^Joypad, v: u8) {
 		new_bit := (new_v >> u8(i)) & 1
 
 		if old_bit == 1 && new_bit == 0 {
-			signal := cast(^SignalBus)j.container.signal
+			signal := get_signalbus(j.container)
 			set_flag_signal(signal, .Joypad)
 			break
 		}
