@@ -1,4 +1,4 @@
-package memory
+package components
 
 /*
 	The LR35902 has eight 8-bit registers:

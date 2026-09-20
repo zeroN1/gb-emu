@@ -1,4 +1,4 @@
-package signal
+package components
 
 import "../system"
 
@@ -48,33 +48,33 @@ deinit_signalbus :: proc(s: ^SignalBus) {
 	free(s)
 }
 
-set_flag :: proc(s: ^SignalBus, flag: SIFlags) {
+set_flag_signal :: proc(s: ^SignalBus, flag: SIFlags) {
 	s.flag = s.flag | (1 << u8(flag))
 }
 
-unset_flag :: proc(s: ^SignalBus, flag: SIFlags) {
+unset_flag_signal :: proc(s: ^SignalBus, flag: SIFlags) {
 	s.flag = s.flag & ~u8(1 << u8(flag))
 }
 
-is_flag_set :: proc(s: ^SignalBus, flag: SIFlags) -> bool {
+is_flag_set_signal :: proc(s: ^SignalBus, flag: SIFlags) -> bool {
 	return ((s.flag >> u8(flag)) & 1) == 1
 }
 
-get_flags :: proc(s: ^SignalBus) -> bit_set[SIFlags] {
+get_flags_signal :: proc(s: ^SignalBus) -> bit_set[SIFlags] {
 	set: bit_set[SIFlags]
-	if is_flag_set(s, SIFlags.VBlank) {
+	if is_flag_set_signal(s, SIFlags.VBlank) {
 		set += {.VBlank}
 	}
-	if is_flag_set(s, SIFlags.LcdStat) {
+	if is_flag_set_signal(s, SIFlags.LcdStat) {
 		set += {.LcdStat}
 	}
-	if is_flag_set(s, SIFlags.Timer) {
+	if is_flag_set_signal(s, SIFlags.Timer) {
 		set += {.Timer}
 	}
-	if is_flag_set(s, SIFlags.Serial) {
+	if is_flag_set_signal(s, SIFlags.Serial) {
 		set += {.Serial}
 	}
-	if is_flag_set(s, SIFlags.Joypad) {
+	if is_flag_set_signal(s, SIFlags.Joypad) {
 		set += {.Joypad}
 	}
 

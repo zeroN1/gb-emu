@@ -1,4 +1,5 @@
-package memory
+
+package components
 
 import "core:time"
 // MMU - Memory Management Unit
@@ -69,9 +70,8 @@ import "core:time"
 
 */
 
-import S "../signal"
+
 import Sys "../system"
-import "../timer"
 
 Mmu :: struct {
 	rom:              []u8, // this can vary based on games from 512KB all the way upto 8MB
@@ -128,8 +128,8 @@ io_read :: proc(m: ^Mmu, addr: u16) -> u8 {
 
 	case 0xFF_04:
 		// Returns top 8 bits of internal DIV counter
-		t := cast(^timer.Timer)m.container.timer
-		return timer.get_div(t)
+		t := cast(^Timer)m.container.timer
+		return get_div(t)
 
 	case 0xFF_0F:
 		return m.ioreg[0x0F] | 0xE0 // IF top 3 bits always 1
@@ -157,45 +157,16 @@ io_read :: proc(m: ^Mmu, addr: u16) -> u8 {
 
 io_write :: proc(m: ^Mmu, addr: u16, v: u8) {
 	switch addr {
-	case 0xFE_A0 ..= 0xFE_FF:
-	// garbage; always return this value
-
 	case 0xFF_00:
-	// TODO: implement
+		// Joypad write
+		jpad := cast(^Joypad)m.container.jpad
+		write_joypad(jpad, v)
+		m.ioreg[0x00] = read_joypad(jpad)
 
-	case 0xFF_01 ..= 0xFF_02:
-		// Write to Serial Transfer
-		if addr == 0xFF_02 {
-			is_bit7_set := ((v >> u8(7)) & 1) == 1
-			if is_bit7_set {
-				m.ioreg[0x02] = v | 0x7E // mask bits 1-6 to 1 since unused
-				signal := cast(^S.SignalBus)m.container.signal
-				signal.cflags += {S.SCFlags.SerialWrite}
-				// The Serial component starts its internal 512 T-Cycle countdown.
-				// Once 512 cycles elapse, Serial updates io_reg[0x02] to clear Bit 7 (SC &= ~0x80) and sets .Serial on the SignalBus.
-			}
-		} else {
-			// write to 0xFF_01 = SB
-			m.ioreg[0x01] = v
-		}
-
-	case 0xFF_04 ..= 0xFF_07:
-	// TODO: implement
-
-	case 0xFF_10 ..= 0xFF_3F:
-	// APU
-	// TODO: implement
-
-	case 0xFF_40 ..= 0xFF_4B:
-	// PPU
-	// TODO: implement
-
-
-	case 0xFF_FF:
-	// TODO: check if we need IF register separately or does it work
+	case 0xFF_01:
 
 	case:
-		panic("memory address out of range")
+		panic("")
 	}
 }
 

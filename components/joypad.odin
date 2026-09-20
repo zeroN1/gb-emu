@@ -1,4 +1,4 @@
-package peripheral
+package components
 
 /*
 	Joypad Input
@@ -23,7 +23,6 @@ package peripheral
 	allowing the inputs to stabilize, and only the value from the last read is actually used).
 */
 
-import S "../signal"
 import Sys "../system"
 import "core:math/bits"
 
@@ -107,17 +106,17 @@ read_joypad :: proc(j: ^Joypad) -> u8 {
 		Writing new select lines can alter which buttons are active and instantly create a falling edge.
 		-- Evaluate Pre-Write State: Calculate what the lower 4 input bits (0–3) were immediately before the write.
 		-- Evaluate Post-Write State: Calculate what the lower 4 input bits become after updating the select lines with the new byte.
-		-- Detect High-to-Low Transitions: Compare each bit (0 through 3). If any bit was 1 before the write and becomes 0 after the write, trigger a Joypad signal on SignalBus.
+		-- Detect High-to-Low Transitions: Compare each bit (0 through 3). If any bit was 1 before the write and becomes 0 after the write, trigger a Joypad signal on SignalBu
 
 	- Handling Low-Power STOP Mode Wakeup
-		Games frequently write 0x00 to $FF00 right before executing the STOP instruction to enable all button matrix lines.
+		Games frequently write 0x00 to $FF00 right before executing the STOP instruction to enable all button matrix line
 		-- Ensuring your write logic immediately recalculates the lower 4 bits and emits an interrupt signal on a falling edge guarantees that 
 			any subsequent button press (or an existing press revealed by enabling a select line) will wake the CPU from its sleep state.
 */
 write_joypad :: proc(j: ^Joypad, v: u8) {
 	old := read_joypad(j) & 0x0F // lower 4 bits
 
-	j.flag = (j.flag & ~u8(0x30)) | (v & 0x30)
+	j.flag = 0xC0 | (v & 0x30)
 
 	new_v := read_joypad(j) & 0x0F
 
@@ -126,8 +125,8 @@ write_joypad :: proc(j: ^Joypad, v: u8) {
 		new_bit := (new_v >> u8(i)) & 1
 
 		if old_bit == 1 && new_bit == 0 {
-			signal := cast(^S.SignalBus)j.container.signal
-			S.set_flag(signal, S.SIFlags.Joypad)
+			signal := cast(^SignalBus)j.container.signal
+			set_flag_signal(signal, .Joypad)
 			break
 		}
 	}

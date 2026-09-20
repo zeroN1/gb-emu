@@ -1,4 +1,4 @@
-package peripheral
+package components
 
 /*
 	The Serial Transfer Interface
@@ -11,12 +11,12 @@ package peripheral
 	- SB ($FF01 - Serial Transfer Data): Holds the 8-bit data byte to be transmitted or the byte being received.
 	- SC ($FF02 - Serial Transfer Control): Controls the transfer operation and clock source:
 		-- Bit 7 (Transfer Start Flag): 1 = Transfer requested/in-progress; 0 = No transfer / complete. (Automatically cleared when the transfer finishes).
-		-- Bit 1 (Clock Speed): Game Boy Color only (1 = Fast 512 kHz clock, 0 = Normal 8192 Hz clock). Ignored on DMGs.
+		-- Bit 1 (Clock Speed): Game Boy Color only (1 = Fast 512 kHz clock, 0 = Normal 8192 Hz clock). Ignored on DMG
 		-- Bit 0 (Shift Clock): Selects the clock source:
 			--- 1 = Internal Clock (Master): The Game Boy drives the transfer clock (~8192 Hz on DMG).
 			--- 0 = External Clock (Slave): The other connected device drives the clock.
 
-	Functional Mechanics (Master vs. Slave)
+	Functional Mechanics (Master v Slave)
 	---------------------------------------
 	Internal Clock (Master Mode):
 		When the CPU writes a byte to SC with Bit 7 set (1) and Bit 0 set (1):
@@ -36,7 +36,7 @@ package peripheral
 	- Countdown Processing: If a transfer is active (Bit 7 of SC is 1 and Bit 0 is 1), decrement the serial clock counter by the elapsed cycle count.
 	- Completion Handling:
 		-- When the cycle counter reaches 0 (after 512 T-Cycles):
-			--- The transfer completes.
+			--- The transfer complete
 			--- SB is updated with the received byte (if disconnected, it typically receives dummy $FF).
 			--- Bit 7 of SC is automatically cleared (0) to indicate the bus is now idle.
 
@@ -51,10 +51,9 @@ package peripheral
 		- Test ROMs write ASCII character bytes to SB, then trigger a transfer by writing 0x81 to SC.
 		- Rather than waiting 512 T-Cycles bit-by-bit, standard emulators intercept writes to SC where Bit 7 is set, 
 			immediately print the character in SB to standard output (console log or terminal debug buffer), reset Bit 7 of SC, 
-			and immediately trigger the .Serial signal on the SignalBus.
+			and immediately trigger the .Serial signal on the SignalBu
 */
 
-import S "../signal"
 import Sys "../system"
 import "core:fmt"
 
@@ -81,14 +80,14 @@ deinit_serialtransfer :: proc(s: ^SerialTransfer) {
 // treat chunk as ASCII bytes
 write_serial :: proc(s: ^SerialTransfer, chunk: u8) {
 	fmt.printf("%c ", chunk) // dumping to stdout is considered transfer
-	signal := cast(^S.SignalBus)s.container.signal
+	signal := cast(^SignalBus)s.container.signal
 	signal.cflags -= {.SerialWrite}
-	S.unset_flag(signal, S.SIFlags.Serial) // set to 0 to indicate transfer done
+	unset_flag_signal(signal, .Serial) // set to 0 to indicate transfer done
 }
 
 step_serial :: proc(s: ^SerialTransfer, cpu_steps: u32) -> u32 {
-	signal := cast(^S.SignalBus)s.container.signal
-	if S.SCFlags.SerialWrite in signal.cflags {
+	signal := cast(^SignalBus)s.container.signal
+	if .SerialWrite in signal.cflags {
 		// 0x81 written to $FF02;
 	}
 

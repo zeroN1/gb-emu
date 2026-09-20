@@ -1,4 +1,4 @@
-package timer
+package components
 
 // Timer and Divider Registers
 /*

@@ -1,14 +1,12 @@
-package cpu
+package components
 
-import M "../memory"
-import S "../signal"
 import Sys "../system"
 import "core:fmt"
 
 Cpu :: struct {
 	f:         u8, // flag bit
-	r:         ^M.Registers8,
-	r16:       ^M.Registers16,
+	r:         ^Registers8,
+	r16:       ^Registers16,
 	pc:        u16,
 	container: ^Sys.Container,
 }
@@ -19,8 +17,8 @@ init_cpu :: proc(container: ^Sys.Container) -> ^Cpu {
 		panic("Cpu init failed")
 	}
 	c.container = container
-	c.r = M.init_registers8()
-	c.r16 = M.init_registers16()
+	c.r = init_registers8()
+	c.r16 = init_registers16()
 	c.f = 0
 	c.pc = 0
 
@@ -39,55 +37,55 @@ deinit_cpu :: proc(c: ^Cpu) {
 	free(c)
 }
 
-get_flags :: proc(c: ^Cpu, f: ^M.Flags) {
+get_flags :: proc(c: ^Cpu, f: ^Flags) {
 	fbit := c.f
-	f.zero = ((fbit >> u8(M.FlagBit.Zero)) & 1) != 0
-	f.subtraction = ((fbit >> u8(M.FlagBit.Subtraction)) & 1) != 0
-	f.half_carry = ((fbit >> u8(M.FlagBit.HalfCarry)) & 1) != 0
-	f.carry = ((fbit >> u8(M.FlagBit.Carry)) & 1) != 0
+	f.zero = ((fbit >> u8(FlagBit.Zero)) & 1) != 0
+	f.subtraction = ((fbit >> u8(FlagBit.Subtraction)) & 1) != 0
+	f.half_carry = ((fbit >> u8(FlagBit.HalfCarry)) & 1) != 0
+	f.carry = ((fbit >> u8(FlagBit.Carry)) & 1) != 0
 }
 
-set_flag :: proc(c: ^Cpu, bit: M.FlagBit) {
+set_flag_bit :: proc(c: ^Cpu, bit: FlagBit) {
 	c.f |= (1 << u8(bit))
 }
 
-unset_flag :: proc(c: ^Cpu, bit: M.FlagBit) {
+unset_flag_bit :: proc(c: ^Cpu, bit: FlagBit) {
 	c.f &= ~u8(1 << u8(bit))
 }
 
-is_flag_set :: proc(c: ^Cpu, bit: M.FlagBit) -> bool {
+is_flag_set :: proc(c: ^Cpu, bit: FlagBit) -> bool {
 	return ((c.f >> u8(bit)) & 1) == 1
 }
 
 update_flags :: proc(c: ^Cpu, z: bool, n: bool, h: bool, carry: bool) {
 	if z {
-		set_flag(c, M.FlagBit.Zero)
+		set_flag_bit(c, FlagBit.Zero)
 	} else {
-		unset_flag(c, M.FlagBit.Zero)
+		unset_flag_bit(c, FlagBit.Zero)
 	}
 
 	if n {
-		set_flag(c, M.FlagBit.Subtraction)
+		set_flag_bit(c, FlagBit.Subtraction)
 	} else {
-		unset_flag(c, M.FlagBit.Subtraction)
+		unset_flag_bit(c, FlagBit.Subtraction)
 	}
 
 	if h {
-		set_flag(c, M.FlagBit.HalfCarry)
+		set_flag_bit(c, FlagBit.HalfCarry)
 	} else {
-		unset_flag(c, M.FlagBit.HalfCarry)
+		unset_flag_bit(c, FlagBit.HalfCarry)
 	}
 
 	if carry {
-		set_flag(c, M.FlagBit.Carry)
+		set_flag_bit(c, FlagBit.Carry)
 	} else {
-		unset_flag(c, M.FlagBit.Carry)
+		unset_flag_bit(c, FlagBit.Carry)
 	}
 }
 
 // compare operation that can be shared among block commands
 cp_val :: proc(c: ^Cpu, val: u8) {
-	a := M.get_register8(c.r, M.Register8.a)
+	a := get_register8(c.r, Register8.a)
 	diff := i16(a) - i16(val)
 
 	h := (a & 0x0F) < (val & 0x0F)
@@ -127,12 +125,12 @@ exe_block0_cmd :: proc(c: ^Cpu, y: u8, z: u8) {}
 
 exe_block1_cmd :: proc(c: ^Cpu, y: u8, z: u8) {
 
-	if (y == u8(M.Register8.hl) && z == y) {
+	if (y == u8(Register8.hl) && z == y) {
 		// halt
 		HALT(c)
 	} else {
-		dest := M.Register8(y)
-		src := M.Register8(z)
+		dest := Register8(y)
+		src := Register8(z)
 
 		LD(c, dest, src)
 	}
@@ -140,7 +138,7 @@ exe_block1_cmd :: proc(c: ^Cpu, y: u8, z: u8) {
 }
 
 exe_block2_cmd :: proc(c: ^Cpu, y: u8, z: u8) {
-	src := M.Register8(z)
+	src := Register8(z)
 	switch y {
 	case 0:
 		ADD(c, src)
