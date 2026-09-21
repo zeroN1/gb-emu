@@ -5,9 +5,12 @@ import "core:math/bits"
 ADD :: proc(c: ^Cpu, src: Register8) {
 	low_mask := u8(0xF)
 	value := get_register8(c.r, src)
-	half_carry := ((get_register8(c.r, Register8.a) & low_mask) + (value + low_mask)) > low_mask
+	a_val := get_register8(c.r, Register8.a)
 
-	sum, overflowed := bits.overflowing_add(get_register8(c.r, Register8.a), value)
+	// Extract nibbles and check if lower addition overflows 4 bits
+	half_carry := ((a_val & 0x0F) + (value & 0x0F)) > 0x0F
+
+	sum, overflowed := bits.overflowing_add(a_val, value)
 	set_register8(c.r, Register8.a, sum)
 	update_flags(c, sum == 0, false, half_carry, overflowed)
 }
