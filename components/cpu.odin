@@ -22,6 +22,9 @@ init_cpu :: proc(container: ^Sys.Container) -> ^Cpu {
 	c.f = 0
 	c.pc = 0
 
+	// hoist itself to the container
+	container.cpu = c
+
 	return c
 }
 

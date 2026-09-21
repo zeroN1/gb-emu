@@ -7,7 +7,7 @@ ADD :: proc(c: ^Cpu, src: Register8) {
 	value := get_register8(c.r, src)
 	half_carry := ((get_register8(c.r, Register8.a) & low_mask) + (value + low_mask)) > low_mask
 
-	sum, overflowed := bits.overflowing_add(c.r.a, value)
+	sum, overflowed := bits.overflowing_add(get_register8(c.r, Register8.a), value)
 	set_register8(c.r, Register8.a, sum)
 	update_flags(c, sum == 0, false, half_carry, overflowed)
 }
@@ -32,7 +32,7 @@ SUB :: proc(c: ^Cpu, src: Register8) {
 	h := (get_register8(c.r, Register8.a) & 0xF) < (value & 0xF)
 
 
-	diff, overflowed := bits.overflowing_sub(c.r.a, value)
+	diff, overflowed := bits.overflowing_sub(get_register8(c.r, Register8.a), value)
 	set_register8(c.r, Register8.a, diff)
 	update_flags(c, diff == 0, true, h, overflowed)
 }

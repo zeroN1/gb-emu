@@ -13,19 +13,13 @@ package components
 	 - SP (Stack Pointer): Holds the memory address pointing to the current top of the call stack in RAM.
 */
 Registers8 :: struct {
-	b:  u8, // 0
-	c:  u8, // 1
-	d:  u8, // 2
-	e:  u8, // 3
-	h:  u8, // 4 high pointer
-	l:  u8, // 5 low pointer
-	hl: u8, // 6
-	a:  u8, // 7
+	reg: [8]u8,
 }
 
 Registers16 :: struct {
-	pc: u16,
-	sp: u16,
+	// 0: pc
+	// 1: sp
+	reg: [2]u16,
 }
 
 Register8 :: enum u8 {
@@ -83,17 +77,6 @@ init_registers8 :: proc() -> ^Registers8 {
 		panic("8-bit registers init failed")
 	}
 
-	r^ = {
-		a  = 0,
-		b  = 0,
-		c  = 0,
-		d  = 0,
-		e  = 0,
-		h  = 0,
-		l  = 0,
-		hl = 0,
-	}
-
 	return r
 }
 
@@ -103,73 +86,30 @@ init_registers16 :: proc() -> ^Registers16 {
 		panic("16-bit registers init failed")
 	}
 
-	r16^ = {
-		sp = 0,
-		pc = 0,
-	}
-
 	return r16
 }
 
 // 8 bit single register accessors
 get_register8 :: proc(r: ^Registers8, type: Register8) -> u8 {
-	switch type {
-	case .a:
-		return r.a
-	case .b:
-		return r.b
-	case .c:
-		return r.c
-	case .d:
-		return r.d
-	case .e:
-		return r.e
-	case .hl:
-		return r.hl
-	case .h:
-		return r.h
-	case .l:
-		return r.l
-	case:
-		panic("Bad 8 bit Register")
-	}
+	return r.reg[u8(type) % 8]
 }
 
 set_register8 :: proc(r: ^Registers8, type: Register8, v: u8) {
-	switch type {
-	case .a:
-		r.a = v
-	case .b:
-		r.b = v
-	case .c:
-		r.c = v
-	case .d:
-		r.d = v
-	case .e:
-		r.e = v
-	case .h:
-		r.h = v
-	case .l:
-		r.l = v
-	case .hl:
-		r.hl = v
-	case:
-		panic("Bad 8 bit register")
-	}
+	r.reg[u8(type) % 8] = v
 }
 
 get_register16 :: proc(r: ^Registers8, r16: ^Registers16, type: Register16, f: u8) -> u16 {
 	switch type {
 	case .bc:
-		return u16(r.b) << 8 | u16(r.c)
+		return u16(r.reg[u8(Register8.b)]) << 8 | u16(r.reg[u8(Register8.c)])
 	case .de:
-		return u16(r.d) << 8 | u16(r.e)
+		return u16(r.reg[u8(Register8.d)]) << 8 | u16(r.reg[u8(Register8.e)])
 	case .sp:
-		return r16.sp
+		return r16.reg[1]
 	case .pc:
-		return r16.pc
+		return r16.reg[0]
 	case .hl:
-		return u16(r.h) << 8 | u16(r.l)
+		return u16(r.reg[u8(Register8.h)]) << 8 | u16(r.reg[u8(Register8.l)])
 	case:
 		panic("Bad 16 bit register")
 	}
@@ -183,18 +123,18 @@ set_register16 :: proc(r: ^Registers8, r16: ^Registers16, type: Register16, v: u
 
 	switch type {
 	case .bc:
-		r.b = hi
-		r.c = lo
+		r.reg[u8(Register8.b)] = hi
+		r.reg[u8(Register8.c)] = lo
 	case .de:
-		r.d = hi
-		r.e = lo
+		r.reg[u8(Register8.d)] = hi
+		r.reg[u8(Register8.e)] = lo
 	case .hl:
-		r.h = hi
-		r.l = lo
+		r.reg[u8(Register8.h)] = hi
+		r.reg[u8(Register8.l)] = lo
 	case .sp:
-		r16.sp = v
+		r16.reg[1] = v
 	case .pc:
-		r16.pc = v
+		r16.reg[0] = v
 	case:
 		panic("Bad 16 bit registers")
 
