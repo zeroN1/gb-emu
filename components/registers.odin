@@ -98,7 +98,7 @@ set_register8 :: proc(r: ^Registers8, type: Register8, v: u8) {
 	r.reg[u8(type) % 8] = v
 }
 
-get_register16 :: proc(r: ^Registers8, r16: ^Registers16, type: Register16, f: u8) -> u16 {
+get_register16 :: proc(r: ^Registers8, r16: ^Registers16, type: Register16) -> u16 {
 	switch type {
 	case .bc:
 		return u16(r.reg[u8(Register8.b)]) << 8 | u16(r.reg[u8(Register8.c)])

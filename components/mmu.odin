@@ -118,7 +118,8 @@ io_read :: proc(m: ^Mmu, addr: u16) -> u8 {
 
 	case 0xFF_00:
 		// Joypad; check buttons and returns states (pressed or not)
-		return m.ioreg[u8(0x00)]
+		jpad := get_joypad(m.container)
+		return read_joypad(jpad)
 
 	case 0xFF_01:
 		return m.ioreg[u8(0x01)] // SB
@@ -132,7 +133,8 @@ io_read :: proc(m: ^Mmu, addr: u16) -> u8 {
 		return get_div(t)
 
 	case 0xFF_0F:
-		return m.ioreg[0x0F] | 0xE0 // IF top 3 bits always 1
+		signal := get_signalbus(m.container)
+		return 0xE0 | (signal.iflag & 0x1F)
 
 	case 0xFF_00 ..= 0xFF_4B:
 		// (timer, apu, ppu)
@@ -158,12 +160,32 @@ io_read :: proc(m: ^Mmu, addr: u16) -> u8 {
 io_write :: proc(m: ^Mmu, addr: u16, v: u8) {
 	switch addr {
 	case 0xFF_00:
-		// Joypad write
 		jpad := get_joypad(m.container)
 		write_joypad(jpad, v)
-		m.ioreg[0x00] = read_joypad(jpad)
+	//TODO: gb must check signal and set IF flag accordingly
+	case 0xFF_04:
+		timer := get_timer(m.container)
+		reset_div_ic(timer)
 
-	case 0xFF_01:
+	case 0xFF_05:
+	// TIMA Timer Counter
+
+	case 0xFF_06:
+	// TMA (Timer Modulo)
+
+	case 0xFF_07:
+		// TAC
+		timer := get_timer(m.container)
+		write_tac(timer, v)
+
+	case 0xFF_0F:
+		// IF (Interrupt Flag)
+		signal := get_signalbus(m.container)
+		new_v := v & u8(0x1F) // set the lower 5 bits
+		signal.iflag = new_v
+
+		// update memory
+		m.ioreg[u8(0x0F)] = new_v
 
 	case:
 		panic("")
@@ -197,6 +219,27 @@ read_mmu :: proc(m: ^Mmu, addr: u16) -> u8 {
 }
 
 
-// write_mem :: proc(m: ^Mmu, add: u16, v: u8) {
-// 	m.mem[add] = v
-// }
+write_mmu :: proc(m: ^Mmu, addr: u16, v: u8) {
+	switch addr {
+	case 0x00_00 ..= 0x3F_FF:
+		m.rom[addr] = v
+	case 0x40_00 ..= 0x7F_FF:
+		offset := u32(addr - 0x40_00)
+		bank_start := u32(m.current_rom_bank) * 0x40_00
+		m.rom[bank_start + offset] = v
+	case 0x80_00 ..= 0x9F_FF:
+		m.vram[addr - 0x80_00] = v
+	case 0xA0_00 ..= 0xBF_FF:
+		m.eram[addr - 0xA0_00] = v
+	case 0xC0_00 ..= 0xDF_FF:
+		m.wram[addr - 0xC0_00] = v
+	case 0xE0_00 ..= 0xFD_FF:
+		m.wram[addr - 0xE0_00] = v
+	case 0xFE_00 ..= 0xFD_9F:
+		m.oam[addr - 0xFE_00] = v
+	case 0xFF_80 ..= 0xFF_FE:
+		m.hram[addr - 0xFF_80] = v
+	case:
+		io_write(m, addr, v)
+	}
+}

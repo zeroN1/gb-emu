@@ -68,6 +68,14 @@ Timer :: struct {
 	container: ^system.Container,
 }
 
+TimerCounter :: enum u8 {
+	IC,
+	Div,
+	Tac,
+	Tima,
+	Tma,
+}
+
 ClockFrequencies :: enum u32 {
 	Zero  = u32(4_096),
 	One   = u32(262_144),
@@ -93,17 +101,74 @@ deinit_timer :: proc(t: ^Timer) {
 	t.tima = 0
 }
 
+get_timer_signal :: proc(t: ^Timer) -> bool {
+	// if timer is disable, always false
+	if !is_tac_enabled(t) do return false
+
+	// Select bit of ic based on TAC frequency (bits 0..1)
+	bit_idx: u8
+	switch t.tac & 0x03 {
+	case 0:
+		bit_idx = 9 // 4KHz
+	case 1:
+		bit_idx = 3 // 262KHz
+	case 2:
+		bit_idx = 5 // 65KHz
+	case 3:
+		bit_idx = 7 // 16KHz
+	}
+
+	return ((t.ic >> bit_idx) & 1) == 1
+}
+
 get_div :: proc(t: ^Timer) -> u8 {
 	// top 8 bits of the counter
 	return u8(t.ic >> 8)
 }
 
-reset_div :: proc(t: ^Timer) {
+reset_div_ic :: proc(t: ^Timer) {
+	// ANY write to this register (regardless of the value written) resets DIV to 0x00.
+	// - Resets the CPU’s underlying 16-bit internal system counter to $0x0000$
+	// - Can trigger an accidental TIMA increment (or "falling edge glitch") if
+	//		the bit controlling the current TIMA clock frequency transitions from 1 to 0 upon reset
+	//
+	// Note: div and ic are always reset at the same time
+
+	old := get_timer_signal(t)
+
 	t.ic = 0
+	t.div = 0
+
+	new_sig := get_timer_signal(t)
+
+	if old && !new_sig {
+		incr_tima(t)
+	}
+}
+
+incr_tima :: proc(t: ^Timer) {
+	if t.tima == u8(0xFF) {
+		// reload from tma
+		t.tima = t.tma
+		signal := get_signalbus(t.container)
+		set_flag_signal(signal, SIFlags.Timer)
+	} else {
+		t.tima += 1
+	}
 }
 
 is_tac_enabled :: proc(t: ^Timer) -> bool {
 	return ((t.tac >> 2) & 1) == 1
+}
+
+write_tac :: proc(t: ^Timer, v: u8) {
+	old := get_timer_signal(t)
+	t.tac = v
+	new_sig := get_timer_signal(t)
+
+	if old && !new_sig {
+		incr_tima(t)
+	}
 }
 
 get_selected_clock :: proc(t: ^Timer) -> u32 {
@@ -117,20 +182,10 @@ get_tma :: proc(t: ^Timer) -> u8 {
 	return t.tma
 }
 
+// TODO: needs to be updated to handle the following:
+// TODO: Crucial Edge Case in set_tma (TIMA Overflow Reload Override)
+// TODO: If the CPU writes to TMA on the exact same M-cycle that TIMA is reloading from TMA (due to an overflow), TIMA gets loaded with the new written value, not the old TMA value.
+// TODO: need the M-cycle delay to wait before updating this since everything now happens in the same cycle
 set_tma :: proc(t: ^Timer, v: u8) {
 	t.tma = v
-}
-
-inc_tima :: proc(t: ^Timer) -> (u8, bool) {
-	if !is_tac_enabled(t) do return u8(0), false
-
-	v, overflowed := bits.overflowing_add(t.tima, 1)
-	t.tima = v
-
-	if overflowed {
-		t.tima = t.tma
-		v = t.tima
-	}
-
-	return v, overflowed
 }

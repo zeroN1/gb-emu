@@ -14,6 +14,7 @@ package system
 Container :: struct {
 	cpu:    rawptr,
 	mmu:    rawptr,
+	apu:    rawptr,
 	jpad:   rawptr,
 	st:     rawptr,
 	timer:  rawptr,

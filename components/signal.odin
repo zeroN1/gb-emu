@@ -9,6 +9,7 @@ SignalBus :: struct {
 		Bits: [ 	7 6 5 	| 		4 		| 		3 		| 		2 		| 		1		 | 		0 		]
 					unused	|		joypad	|		serial	|		timer	|		Lcd Stat |		VBlank		
 	*/
+	iflag:     u8, // IF (Interrupt Flag)
 	flag:      u8,
 	cflags:    bit_set[SCFlags],
 	container: ^system.Container,

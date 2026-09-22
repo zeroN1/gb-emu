@@ -8,6 +8,7 @@ Cpu :: struct {
 	r:         ^Registers8,
 	r16:       ^Registers16,
 	pc:        u16,
+	ime:       bool, // interrupt master enable
 	container: ^Sys.Container,
 }
 
@@ -165,3 +166,15 @@ exe_block2_cmd :: proc(c: ^Cpu, y: u8, z: u8) {
 }
 
 exe_block3_cmd :: proc(c: ^Cpu, y: u8, z: u8) {}
+
+inc_pc :: proc(c: ^Cpu) {
+	c.pc += 1
+}
+
+get_pc :: proc(c: ^Cpu) -> u16 {
+	return c.pc
+}
+
+set_pc :: proc(c: ^Cpu, v: u16) {
+	c.pc = v
+}

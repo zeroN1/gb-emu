@@ -120,16 +120,14 @@ write_joypad :: proc(j: ^Joypad, v: u8) {
 
 	new_v := read_joypad(j) & 0x0F
 
-	for i in 0 ..= 3 {
-		old_bit := (old >> u8(i)) & 1
-		new_bit := (new_v >> u8(i)) & 1
-
-		if old_bit == 1 && new_bit == 0 {
-			signal := get_signalbus(j.container)
-			set_flag_signal(signal, .Joypad)
-			break
-		}
+	if (old & ~new_v) != 0 {
+		signal := get_signalbus(j.container)
+		set_flag_signal(signal, .Joypad)
 	}
+
+	// write the new value back to memory
+	mmu := get_mmu(j.container)
+	mmu.ioreg[u8(0x00)] = j.flag
 
 }
 

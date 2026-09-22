@@ -25,3 +25,7 @@ get_serialtransfer :: proc(c: ^system.Container) -> ^SerialTransfer {
 get_joypad :: proc(c: ^system.Container) -> ^Joypad {
 	return cast(^Joypad)c.jpad
 }
+
+get_apu :: proc(c: ^system.Container) -> ^Apu {
+	return cast(^Apu)c.apu
+}
