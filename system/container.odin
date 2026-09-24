@@ -19,6 +19,7 @@ Container :: struct {
 	st:     rawptr,
 	timer:  rawptr,
 	signal: rawptr,
+	ticker: rawptr,
 }
 
 Dependency :: enum u8 {

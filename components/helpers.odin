@@ -29,3 +29,7 @@ get_joypad :: proc(c: ^system.Container) -> ^Joypad {
 get_apu :: proc(c: ^system.Container) -> ^Apu {
 	return cast(^Apu)c.apu
 }
+
+get_ticker :: proc(c: ^system.Container) -> ^Ticker {
+	return cast(^Ticker)c.ticker
+}

@@ -80,6 +80,8 @@ Mmu :: struct {
 	wram:             [8_192]u8, // unified 8KB work RAM (Bank 0 and Bank 1)
 	oam:              [160]u8,
 	hram:             [127]u8,
+
+	// !Deprecated; no need to store this here since all components are now saving their state in internal registers
 	ioreg:            [128]u8, // I/O Register
 	ie:               u8, // interupt enable bitmask
 	current_rom_bank: u16,
@@ -122,23 +124,32 @@ io_read :: proc(m: ^Mmu, addr: u16) -> u8 {
 		return read_joypad(jpad)
 
 	case 0xFF_01:
+		// TODO: delegate to read_serialtransfer
 		return m.ioreg[u8(0x01)] // SB
 
 	case 0xFF_02:
+		// TODO: delegate to read_serialtransfer
 		return m.ioreg[u8(0x02)] // SC
 
-	case 0xFF_04:
-		// Returns top 8 bits of internal DIV counter
+	case 0xFF_04 ..= 0xFF_07:
+		// Timer Registers (DIV, TIMA, TMA, TAC)
 		t := get_timer(m.container)
+		// TODO: delegate to read_timer
 		return get_div(t)
 
 	case 0xFF_0F:
 		signal := get_signalbus(m.container)
 		return 0xE0 | (signal.iflag & 0x1F)
 
-	case 0xFF_00 ..= 0xFF_4B:
-		// (timer, apu, ppu)
-		return m.ioreg[addr - u16(0xFF_00)]
+	case 0xFF10 ..= 0xFF_3F:
+		// APU
+		apu := get_apu(m.container)
+		return read_apu(apu, addr)
+
+	case 0xFF_40 ..= 0xFF_4B:
+		// PPU & LCD controls
+		// TODO: delegate to read_ppu
+		return u8(0xFF)
 
 	case 0xFF_4C ..= 0xFF_7F:
 		// unmapped
@@ -235,7 +246,7 @@ write_mmu :: proc(m: ^Mmu, addr: u16, v: u8) {
 		m.wram[addr - 0xC0_00] = v
 	case 0xE0_00 ..= 0xFD_FF:
 		m.wram[addr - 0xE0_00] = v
-	case 0xFE_00 ..= 0xFD_9F:
+	case 0xFE_00 ..= 0xFE_9F:
 		m.oam[addr - 0xFE_00] = v
 	case 0xFF_80 ..= 0xFF_FE:
 		m.hram[addr - 0xFF_80] = v
