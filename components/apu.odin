@@ -111,8 +111,14 @@ package components
 */
 
 import Sys "../system"
+import "core:slice"
 
 // Internal types for APU
+
+TARGET_RATE :: 44100.0 // 44.1Khz out signal
+GB_CLOCK_SPEED :: 4194304.0 // 4.19 MHz
+CYCLES_PER_SAMPLE :: GB_CLOCK_SPEED / TARGET_RATE // ~95.108934 T-Cycles
+ALPHA :: 0.999958 // based on physical hardware or T-Cycles; for now fixed to this
 
 // used for silencing a channel when the counter hits 0
 LengthCounter :: struct {
@@ -214,12 +220,16 @@ Apu :: struct {
 	panning_left:       u8, // Bits 4-7 (bitmask for Ch1-4)
 	panning_right:      u8, // Bits 0-3 (bitmask for Ch1-4)
 
+	// L and R capacitors
+	capacitor_l:        f32,
+	capacitor_r:        f32,
+
 	// frame sequencer state
 	frame_seq_step:     u8, // 0 to 7 (ticks at 512Hz)
 	frame_seq_timer:    u32,
 
 	// audio synthesis state
-	sample_accumulator: int, // accumulates T-cycles for downsampling rate for output to sound hardware (44.1KHz)
+	sample_accumulator: f32, // accumulates T-cycles for downsampling rate for output to sound hardware (44.1KHz)
 
 	// channels
 	ch1:                Channel1,
@@ -551,6 +561,7 @@ step_apu :: proc(a: ^Apu, delta_t: u32 = u32(0)) {
 	a.frame_seq_timer += delta_t
 
 	// step the 8-stage sequencer every 8192 T-Cycles
+	// it runs the clocking steps at discrete speeds (Hz)
 	for a.frame_seq_timer >= 8192 {
 		a.frame_seq_timer -= 8192
 		a.frame_seq_step = (a.frame_seq_step + 1) & u8(0x07)
@@ -574,10 +585,50 @@ step_apu :: proc(a: ^Apu, delta_t: u32 = u32(0)) {
 	}
 
 	// Step 2 (Sample DACs)
+	a_outs: [4]f32 // the 4 analog output bytes per channel [-1.0, +1.0]
+
+	// 2.1 ch1
+	ch_enabled := a.ch1.enabled
+	dac_enabled := (a.ch1.envelope.initial_vol > 0) || a.ch1.envelope.add_mode
+	duty_bit_high := is_duty_bit_high(a.ch1.duty_step, a.ch1.duty_pattern)
+	a_outs[0] = sample_dac_pulse_ch(ch_enabled, dac_enabled, duty_bit_high, a.ch1.envelope.volume)
+
+	// 2.2 ch2
+	ch_enabled = a.ch2.enabled
+	dac_enabled = (a.ch2.envelope.initial_vol > 0) || a.ch2.envelope.add_mode
+	duty_bit_high = is_duty_bit_high(a.ch2.duty_step, a.ch2.duty_pattern)
+	a_outs[1] = sample_dac_pulse_ch(ch_enabled, dac_enabled, duty_bit_high, a.ch2.envelope.volume)
+
+	// 2.3 ch3
+	ch_enabled = a.ch3.enabled
+	dac_enabled = a.ch3.dac_enabled
+	a_outs[2] = sample_dac_wave_ch(
+		ch_enabled,
+		dac_enabled,
+		&a.wave,
+		a.ch3.sample_index,
+		a.ch3.volume_code,
+	)
+
+	// 2.4 ch4
+	ch_enabled = a.ch4.enabled
+	dac_enabled = (a.ch4.envelope.initial_vol > 0) || a.ch4.envelope.add_mode
+	a_outs[3] = sample_dac_noise_ch(ch_enabled, dac_enabled, a.ch4.lfsr, a.ch4.envelope.volume)
+
 
 	// Step 3 (Mix & Filter)
+	out_l, out_r := stereo_panning_hpf(a, &a_outs)
 
 	// Step 4 (Downsample & Buffer)
+	a.sample_accumulator += f32(delta_t)
+	if a.sample_accumulator >= CYCLES_PER_SAMPLE {
+		a.sample_accumulator -= CYCLES_PER_SAMPLE
+
+		final_l := clamp(out_l, -1.0, 1.0)
+		final_r := clamp(out_r, -1.0, 1.0)
+
+		// push to ring buffer to raylib
+	}
 }
 
 step_pulse_channel :: proc(ch: ^Channel, delta_t: u32) {
@@ -612,10 +663,6 @@ step_pulse_channel :: proc(ch: ^Channel, delta_t: u32) {
 
 	for remaining >= timer {
 		remaining -= timer
-
-		// Timer hit 0: reload period and advance duty step
-		period = u32(2048 - freq) * 4
-		if period == 0 do return
 		timer = period
 		duty_step = (duty_step + 1) & 7
 	}
@@ -831,4 +878,99 @@ calc_sweep_frequency :: proc(a: ^Apu) -> u16 {
 	} else {
 		return a.ch1.sweep.shadow_freq + delta
 	}
+}
+
+stereo_panning_hpf :: proc(a: ^Apu, a_outs: ^[4]f32) -> (f32, f32) {
+	left := f32(0)
+	right := f32(0)
+
+	panning := (a.panning_left << 4) | a.panning_right
+	for i in 0 ..= 3 {
+		if (panning & (1 << u8(i + 4))) != 0 {
+			left += a_outs[i]
+		}
+		if (panning & (1 << u8(i))) != 0 {
+			right += a_outs[i]
+		}
+	}
+
+	left_mixed := left * ((f32(a.master_vol_left) + 1.0) / f32(8.0))
+	right_mixed := right * ((f32(a.master_vol_right) + 1.0) / f32(8.0))
+
+	// HPF (DC Offset Removal)
+	out_l := left_mixed - a.capacitor_l
+	a.capacitor_l = left_mixed - (out_l * ALPHA)
+
+	out_r := right_mixed - a.capacitor_r
+	a.capacitor_r = right_mixed - (out_r * ALPHA)
+
+	if a.enabled {
+		out_l = 0
+		out_r = 0
+	}
+
+	return out_l, out_r
+}
+
+sample_dac_pulse_ch :: proc(
+	ch_enabled: bool,
+	dac_enabled: bool,
+	duty_bit_high: bool,
+	envelope_volume: u8,
+) -> f32 {
+	if !ch_enabled || !dac_enabled {
+		return f32(0)
+	}
+	digital_in := f32(envelope_volume) if duty_bit_high else f32(0)
+	return (digital_in / 7.5) - 1.0 // [-1.0, 1.0] normalized
+}
+
+sample_dac_wave_ch :: proc(
+	ch_enabled: bool,
+	dac_enabled: bool,
+	wav_ram: ^[0x10]u8,
+	sample_index: u8,
+	volume_code: u8,
+) -> f32 {
+	if !ch_enabled || !dac_enabled {
+		return f32(0)
+	}
+
+	// Map 0-31 nibble index to 0-15 byte index
+	sample_byte := wav_ram[sample_index >> 1] // index > wave_ram size so halve it
+	sample := (sample_byte >> 4) if (sample_index & 1) == 0 else (sample_byte & 0x0F)
+
+	switch volume_code {
+	case 0:
+		sample = 0 // Mute
+	case 1:
+	// ignore
+	case 2:
+		sample = sample >> 1
+	case 3:
+		sample = sample >> 2
+	case:
+		sample = 0
+	}
+
+	return (f32(sample) / 7.5) - 1.0
+}
+
+sample_dac_noise_ch :: proc(
+	ch_enabled: bool,
+	dac_enabled: bool,
+	lsfr: u16,
+	envelope_volume: u8,
+) -> f32 {
+	if !ch_enabled || !dac_enabled {
+		return f32(0)
+	}
+
+	is_active := (lsfr & 1) == 0 // 0 = High, 1 = Low (inverted)
+	digital_in := f32(envelope_volume) if is_active else f32(0)
+	return (digital_in / 7.5) - 1.0
+}
+
+is_duty_bit_high :: proc(duty_step: u8, duty_pattern: u8) -> bool {
+	return (duty_step | duty_pattern) == duty_pattern
 }
