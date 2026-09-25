@@ -111,6 +111,8 @@ package components
 */
 
 import Sys "../system"
+import "core:container/queue"
+import "core:sync"
 
 // Internal types for APU
 
@@ -118,6 +120,7 @@ TARGET_RATE :: 44100.0 // 44.1Khz out signal
 GB_CLOCK_SPEED :: 4194304.0 // 4.19 MHz
 CYCLES_PER_SAMPLE :: GB_CLOCK_SPEED / TARGET_RATE // ~95.108934 T-Cycles
 ALPHA :: 0.999958 // based on physical hardware or T-Cycles; for now fixed to this
+RING_BUFFER_SIZE :: 4096
 
 // used for silencing a channel when the counter hits 0
 LengthCounter :: struct {
@@ -204,11 +207,18 @@ DivisorCode :: enum {
 	Seven,
 }
 
+ThreadSafeBuffer :: struct {
+	b:     queue.Queue(f32),
+	mutex: sync.Mutex,
+}
+
+
 // APU
 Apu :: struct {
 	enabled:            bool, // master flag to disable and enable APU; when disabled, reset all "registers"
 	regs:               [0x16]u8, // APU channel/mixer registers; 22 bytes
 	wave:               [0x10]u8, // wave form registers; 16 bytes
+	buff:               ^ThreadSafeBuffer, // when draining in GB frame loop, lock and release mutex accordingly; use a tmp buffer to drain at once and not block too long
 	container:          ^Sys.Container,
 
 	// Master Volume (NR50)
@@ -265,11 +275,21 @@ init_apu :: proc(cont: ^Sys.Container) -> ^Apu {
 
 	a.DivisorCodeMap = div_map
 
+	buff, buff_err := new(ThreadSafeBuffer)
+	if buff_err != nil {
+		panic("thread safe buffer init failed")
+	}
+
+	queue.init(&buff.b, RING_BUFFER_SIZE)
+	a.buff = buff
+
 	return a
 }
 
 deinit_apu :: proc(a: ^Apu) {
 	free(a.DivisorCodeMap)
+	queue.destroy(&a.buff.b)
+	free(a.buff)
 	free(a)
 }
 
@@ -740,7 +760,8 @@ step_apu :: proc(a: ^Apu, delta_t: u32 = u32(0)) {
 		final_l := clamp(out_l, -1.0, 1.0)
 		final_r := clamp(out_r, -1.0, 1.0)
 
-		// TODO: push to ring buffer to raylib
+		queue.push_back(&a.buff.b, final_l)
+		queue.push_back(&a.buff.b, final_r)
 	}
 }
 
