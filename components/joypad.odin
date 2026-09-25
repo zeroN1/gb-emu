@@ -125,10 +125,6 @@ write_joypad :: proc(j: ^Joypad, v: u8) {
 		set_flag_signal(signal, .Joypad)
 	}
 
-	// write the new value back to memory
-	mmu := get_mmu(j.container)
-	mmu.ioreg[u8(0x00)] = j.flag
-
 }
 
 deinit_joypad :: proc(j: ^Joypad) {

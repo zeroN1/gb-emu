@@ -111,7 +111,6 @@ package components
 */
 
 import Sys "../system"
-import "core:slice"
 
 // Internal types for APU
 
@@ -299,12 +298,6 @@ reset_apu :: proc(a: ^Apu) {
 	for i in 0 ..< len(a.regs) {
 		a.regs[i] = u8(0x00)
 	}
-
-	// main memory
-	mmu := get_mmu(a.container)
-	for i in 0xFF10 ..= 0xFF25 {
-		mmu.ioreg[i] = u8(0x00)
-	}
 }
 
 /*
@@ -344,10 +337,13 @@ write_apu :: proc(a: ^Apu, addr: u16, v: u8) {
 	case 0xFF_14:
 		// NR14 control/high
 		a.ch1.length.enabled = ((v >> 6) & u8(0x01)) != 0
-		// TODO: triggered causes a lot of side-effects; impl those
-		triggered := ((v >> 7) & u8(0x01)) != 0
 		freq_high := u16(v & 0x07) << 8
 		a.ch1.frequency = (a.ch1.frequency & 0x00_FF) | freq_high
+
+		triggered := ((v >> 7) & u8(0x01)) != 0
+		if triggered {
+			restart_ch1(a, triggered)
+		}
 
 	// ch2 fields
 	case 0xFF_15:
@@ -372,10 +368,13 @@ write_apu :: proc(a: ^Apu, addr: u16, v: u8) {
 	case 0xFF_19:
 		// NR24 control/high
 		a.ch2.length.enabled = ((v >> 6) & u8(0x01)) != 0
-		// TODO: triggered causes a lot of side-effects; impl those
-		triggered := ((v >> 7) & u8(0x01)) != 0
 		freq_high := u16(v & 0x07) << 8
 		a.ch2.frequency = (a.ch2.frequency & 0x00_FF) | freq_high
+		triggered := ((v >> 7) & u8(0x01)) != 0
+
+		if triggered {
+			restart_ch2(a, triggered)
+		}
 
 	// ch3 fields
 	case 0xFF_1A:
@@ -397,10 +396,13 @@ write_apu :: proc(a: ^Apu, addr: u16, v: u8) {
 	case 0xFF_1E:
 		// NR34 control/high
 		a.ch3.length.enabled = ((v >> 6) & u8(0x01)) != 0
-		// TODO: triggered causes a lot of side-effects; impl those
-		triggered := ((v >> 7) & u8(0x01)) != 0
 		freq_high := u16(v & 0x07) << 8
 		a.ch3.frequency = (a.ch3.frequency & 0x00_FF) | freq_high
+		triggered := ((v >> 7) & u8(0x01)) != 0
+
+		if triggered {
+			restart_ch3(a, triggered)
+		}
 
 	// ch4 fields
 	case 0xFF_1F:
@@ -423,8 +425,11 @@ write_apu :: proc(a: ^Apu, addr: u16, v: u8) {
 	case 0xFF_23:
 		// NR44 control/high
 		a.ch4.length.enabled = ((v >> 6) & u8(0x01)) != 0
-		// TODO: triggered causes a lot of side-effects; impl those
 		triggered := ((v >> 7) & u8(0x01)) != 0
+
+		if triggered {
+			restart_ch4(a, triggered)
+		}
 
 	// global control registers
 	case 0xFF_24:
@@ -449,6 +454,114 @@ write_apu :: proc(a: ^Apu, addr: u16, v: u8) {
 	case:
 		panic("apu register address out of range")
 	}
+}
+
+/*
+	Restart Channel 1 on trigger NX14 bit-7
+*/
+restart_ch1 :: proc(a: ^Apu, triggered: bool) {
+	ch := &a.ch1
+	if !triggered do return
+
+	ch.enabled = true
+
+	// 1. Disable channel is DAC is disabled
+	if (ch.envelope.initial_vol == 0) && !ch.envelope.add_mode {
+		ch.enabled = false
+	}
+
+	// 2. Reset length counter if 0
+	ch.length.counter = 64 if ch.length.counter == 0 else ch.length.counter
+	// 3. Reset the channel's frequency counter; do this via the T-Cycle counter instead of directly corrupts the channel's tuned pitch!
+	ch.timer = (2048 - ch.frequency) * 4
+
+	// 4. Reload volume with initial_vol
+	ch.envelope.volume = ch.envelope.initial_vol
+	ch.envelope.timer = 8 if ch.envelope.period == 0 else ch.envelope.period
+
+	// 5. Sweep Shadow Register; since NR13 and NR14 is loaded properly in frequency, no need for masking again
+	ch.sweep.shadow_freq = ch.frequency
+	// 6. Sweep Timer; pace == period for sweep
+	ch.sweep.timer = 8 if ch.sweep.pace == 0 else ch.sweep.pace
+	// 7. Sweep Enabled Flag
+	ch.sweep.enabled = (ch.sweep.pace > 0) || (ch.sweep.individual_step > 0)
+
+	// 8. Immediate Sweep Overflow Check
+	if ch.sweep.individual_step > 0 {
+		shift_val := ch.sweep.shadow_freq >> ch.sweep.individual_step
+		freq_new :=
+			ch.sweep.shadow_freq - shift_val if ch.sweep.direction else ch.sweep.shadow_freq + shift_val
+		if freq_new > 2047 {
+			// overflow; disable ch
+			ch.enabled = false
+		}
+	}
+}
+
+
+/*
+	Restart Channel 2 on trigger NX24 bit-7
+*/
+restart_ch2 :: proc(a: ^Apu, triggered: bool) {
+	ch := &a.ch2
+	if !triggered do return
+
+	ch.enabled = true
+
+	// 1
+	if (ch.envelope.initial_vol == 0) && !ch.envelope.add_mode {
+		ch.enabled = false
+	}
+	// 2
+	ch.length.counter = 64 if ch.length.counter == 0 else ch.length.counter
+	// 3
+	ch.timer = (2048 - ch.frequency) * 4
+	// 4
+	ch.envelope.volume = ch.envelope.initial_vol
+	ch.envelope.timer = 8 if ch.envelope.period == 0 else ch.envelope.period
+
+}
+
+
+/*
+	Restart Channel 3 on trigger NX34 bit-7
+*/
+restart_ch3 :: proc(a: ^Apu, triggered: bool) {
+	ch := &a.ch3
+	if !triggered do return
+
+	ch.enabled = true
+
+	if !ch.dac_enabled {
+		ch.enabled = false
+	}
+
+	ch.length.counter = 256 if ch.length.counter == 0 else ch.length.counter
+	ch.timer = (2048 - ch.frequency) * 2
+	ch.sample_index = 0
+}
+
+
+/*
+	Restart Channel 2 on trigger NX44 bit-7
+*/
+restart_ch4 :: proc(a: ^Apu, triggered: bool) {
+	ch := &a.ch4
+	if !triggered do return
+
+	ch.enabled = true
+	if (ch.envelope.initial_vol == 0) && !ch.envelope.add_mode {
+		ch.enabled = false
+	}
+
+	ch.length.counter = 64 if ch.length.counter == 0 else ch.length.counter
+	ch.timer = get_noise_timer_period(a, ch.clock_shift, ch.divisor_code)
+
+	ch.envelope.volume = ch.envelope.initial_vol
+	ch.envelope.timer = 8 if ch.envelope.period == 0 else ch.envelope.period
+
+	// Reset 15-bit LFSR to all 1s
+	ch.lfsr = 0x7FFF
 }
 
 
@@ -627,7 +740,7 @@ step_apu :: proc(a: ^Apu, delta_t: u32 = u32(0)) {
 		final_l := clamp(out_l, -1.0, 1.0)
 		final_r := clamp(out_r, -1.0, 1.0)
 
-		// push to ring buffer to raylib
+		// TODO: push to ring buffer to raylib
 	}
 }
 
@@ -973,4 +1086,12 @@ sample_dac_noise_ch :: proc(
 
 is_duty_bit_high :: proc(duty_step: u8, duty_pattern: u8) -> bool {
 	return (duty_step | duty_pattern) == duty_pattern
+}
+
+get_noise_timer_period :: proc(a: ^Apu, clock_shift: u8, divisor_code: u8) -> u16 {
+	// 1. Look up base divisor value
+	base_divisor := a.DivisorCodeMap[DivisorCode(divisor_code)]
+
+	// 2. Shift left by clock shift s (bits 4-7 of NR43)
+	return u16(base_divisor) << clock_shift
 }
