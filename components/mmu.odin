@@ -68,13 +68,28 @@ import "core:time"
 	- Absolute & Direct Memory	: LD (u16), A and LD A, (u16)
 	- Stack Operations			: PUSH r16, POP r16, CALL u16, RET, RST n, and Interrupt Vectors write/read 16-bit values through SP
 
+	Address Range     | Hardware Owner       | Delegate Read/Write? | Handling Strategy
+	-------------------------------------------------------------------------------------------------------
+	$0000–$7FFF       | Cartridge / MBC      | YES                  | Reads fetch from ROM; Writes route to MBC registers
+	$8000–$9FFF       | PPU                  | YES                  | Reads/Writes access VRAM (Gated by PPU LCD mode)
+	$A000–$BFFF       | Cartridge / MBC      | YES                  | Reads/Writes access External RAM (Gated by RAM enable)
+	$C000–$DFFF       | MMU                  | NO                   | Managed natively by MMU (Main WRAM)
+	$E000–$FDFF       | MMU                  | NO                   | Redirected internally to WRAM ($C000–$DDFF)
+	$FE00–$FE9F       | PPU                  | YES                  | Reads/Writes access OAM (Gated by OAM Search / DMA)
+	$FEA0–$FEFF       | MMU                  | NO                   | Reserved/Unmapped (Reads return $FF; Writes ignored)
+	$FF00–$FF7F       | Dedicated I/O Regs   | YES                  | Route to Joypad, Timer, APU, PPU, Serial
+	$FF80–$FFFE       | MMU                  | NO                   | Managed natively by MMU (HRAM)
+	$FFFF             | CPU / Signal Bus     | NO (or CPU)          | Interrupt Enable Register (IE)
+
 */
 
 
 import Sys "../system"
 
+MAX_ROM_SIZE :: 1024 * 1024 * 2 // 2MB
+
 Mmu :: struct {
-	rom:              []u8, // this can vary based on games from 512KB all the way upto 8MB
+	rom:              [MAX_ROM_SIZE]u8, // this can vary based on games from 512KB all the way upto 8MB
 	vram:             [8_192]u8, // 8KB video ram (unified 6KB and 2KB)
 	eram:             [8_192]u8, // 8KB external ram for cartridge
 	wram:             [8_192]u8, // unified 8KB work RAM (Bank 0 and Bank 1)

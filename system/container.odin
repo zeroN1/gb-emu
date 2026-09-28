@@ -20,6 +20,7 @@ Container :: struct {
 	timer:  rawptr,
 	signal: rawptr,
 	ticker: rawptr,
+	mbc:    rawptr,
 }
 
 Dependency :: enum u8 {
@@ -29,4 +30,5 @@ Dependency :: enum u8 {
 	SerialTransfer,
 	Timer,
 	SignalBus,
+	Mbc,
 }

@@ -33,3 +33,7 @@ get_apu :: proc(c: ^system.Container) -> ^Apu {
 get_ticker :: proc(c: ^system.Container) -> ^Ticker {
 	return cast(^Ticker)c.ticker
 }
+
+get_mbc :: proc(c: ^system.Container) -> ^Mbc {
+	return cast(^Mbc)c.mbc
+}
