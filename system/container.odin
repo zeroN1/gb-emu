@@ -12,15 +12,16 @@ package system
 */
 
 Container :: struct {
-	cpu:    rawptr,
-	mmu:    rawptr,
-	apu:    rawptr,
-	jpad:   rawptr,
-	st:     rawptr,
-	timer:  rawptr,
-	signal: rawptr,
-	ticker: rawptr,
-	mbc:    rawptr,
+	cpu:       rawptr,
+	mmu:       rawptr,
+	apu:       rawptr,
+	jpad:      rawptr,
+	st:        rawptr,
+	timer:     rawptr,
+	signal:    rawptr,
+	ticker:    rawptr,
+	mbc:       rawptr,
+	cartridge: rawptr,
 }
 
 Dependency :: enum u8 {

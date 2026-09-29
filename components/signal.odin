@@ -37,6 +37,7 @@ init_signalbus :: proc(container: ^system.Container) -> ^SignalBus {
 	}
 
 	s.container = container
+	container.signal = s
 
 	return s
 }

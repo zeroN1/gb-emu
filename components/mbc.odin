@@ -105,6 +105,7 @@ write_mbc :: proc(m: ^Mbc, addr: u16, v: u8) {
 				m.selected_rom_bank = bank
 			}
 		}
+
 	case 0x20_00 ..= 0x3F_FF:
 		// rom bank select
 		#partial switch m.variant {
@@ -231,7 +232,6 @@ write_mbc :: proc(m: ^Mbc, addr: u16, v: u8) {
 				rtc.latch_status = v
 			}
 		}
-
 
 	case:
 		panic("memory address out of range")

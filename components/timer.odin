@@ -90,6 +90,7 @@ init_timer :: proc(container: ^system.Container) -> ^Timer {
 	}
 
 	t.container = container
+	container.timer = t
 
 	return t
 }

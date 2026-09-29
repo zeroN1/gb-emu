@@ -56,6 +56,7 @@ init_joypad :: proc(container: ^Sys.Container) -> ^Joypad {
 	}
 
 	j.container = container
+	container.jpad = j
 
 	return j
 }

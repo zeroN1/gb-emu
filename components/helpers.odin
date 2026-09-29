@@ -37,3 +37,7 @@ get_ticker :: proc(c: ^system.Container) -> ^Ticker {
 get_mbc :: proc(c: ^system.Container) -> ^Mbc {
 	return cast(^Mbc)c.mbc
 }
+
+get_cartridge :: proc(c: ^system.Container) -> ^Cartridge {
+	return cast(^Cartridge)c.cartridge
+}

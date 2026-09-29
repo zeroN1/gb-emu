@@ -89,7 +89,8 @@ import Sys "../system"
 MAX_ROM_SIZE :: 1024 * 1024 * 2 // 2MB
 
 Mmu :: struct {
-	rom:              [MAX_ROM_SIZE]u8, // this can vary based on games from 512KB all the way upto 8MB
+	boot_rom:         [256]u8, // always fixed size; for dmg_boot.bin
+	game_rom:         [MAX_ROM_SIZE]u8, // this can vary based on games from 512KB all the way upto 8MB
 	vram:             [8_192]u8, // 8KB video ram (unified 6KB and 2KB)
 	eram:             [8_192]u8, // 8KB external ram for cartridge
 	wram:             [8_192]u8, // unified 8KB work RAM (Bank 0 and Bank 1)
@@ -99,6 +100,8 @@ Mmu :: struct {
 	current_rom_bank: u16,
 	container:        ^Sys.Container,
 	// TODO: add apu, ppu, io(joypad),
+	// TODO: $FF50 is the hardware register which is used by Boot ROM to signal
+	// TODO: checks passed and to load from Game ROM; decide whether to add this here or not
 }
 
 init_mmu :: proc(container: ^Sys.Container) -> ^Mmu {
@@ -108,6 +111,7 @@ init_mmu :: proc(container: ^Sys.Container) -> ^Mmu {
 	}
 
 	m.container = container
+	container.mmu = m
 
 	return m
 }
@@ -222,11 +226,11 @@ io_write :: proc(m: ^Mmu, addr: u16, v: u8) {
 read_mmu :: proc(m: ^Mmu, addr: u16) -> u8 {
 	switch addr {
 	case 0x00_00 ..= 0x3F_FF:
-		return m.rom[addr] // Bank 0
+		return m.game_rom[addr] // Bank 0
 	case 0x40_00 ..= 0x7F_FF:
 		offset := u32(addr - 0x40_00)
 		bank_start := u32(m.current_rom_bank) * 0x40_00
-		return m.rom[bank_start + offset]
+		return m.game_rom[bank_start + offset]
 	case 0x80_00 ..= 0x9F_FF:
 		return m.vram[addr - 0x80_00]
 	case 0xA0_00 ..= 0xBF_FF:
@@ -249,11 +253,11 @@ read_mmu :: proc(m: ^Mmu, addr: u16) -> u8 {
 write_mmu :: proc(m: ^Mmu, addr: u16, v: u8) {
 	switch addr {
 	case 0x00_00 ..= 0x3F_FF:
-		m.rom[addr] = v
+		m.game_rom[addr] = v
 	case 0x40_00 ..= 0x7F_FF:
 		offset := u32(addr - 0x40_00)
 		bank_start := u32(m.current_rom_bank) * 0x40_00
-		m.rom[bank_start + offset] = v
+		m.game_rom[bank_start + offset] = v
 	case 0x80_00 ..= 0x9F_FF:
 		m.vram[addr - 0x80_00] = v
 	case 0xA0_00 ..= 0xBF_FF:

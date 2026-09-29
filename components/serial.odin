@@ -69,6 +69,7 @@ init_serialtransfer :: proc(container: ^Sys.Container) -> ^SerialTransfer {
 	}
 
 	s.container = container
+	container.st = s
 
 	return s
 }

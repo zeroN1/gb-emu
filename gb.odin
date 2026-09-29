@@ -15,6 +15,8 @@ GB :: struct {
 	signal:    ^Comp.SignalBus,
 	jpad:      ^Comp.Joypad,
 	st:        ^Comp.SerialTransfer,
+	mbc:       ^Comp.Mbc,
+	cartridge: ^Comp.Cartridge,
 	container: ^system.Container,
 	// TODO: add apu, ppu and other components
 }
@@ -55,13 +57,9 @@ init_gb :: proc() -> ^GB {
 	g.jpad = Comp.init_joypad(container)
 	g.cpu = Comp.init_cpu(container)
 	g.st = Comp.init_serialtransfer(container)
+	g.mbc = Comp.init_mbc(container)
+	g.cartridge = Comp.init_cartridge(container)
 
-	container.cpu = g.cpu
-	container.jpad = g.jpad
-	container.mmu = g.mmu
-	container.signal = g.signal
-	container.st = g.st
-	container.timer = g.timer
 
 	return g
 }
@@ -83,7 +81,10 @@ is_iflag_set :: proc(g: ^GB, flag: IFlags) -> bool {
 }
 
 deinit_gb :: proc(g: ^GB) {
-	defer free(g)
+	defer {
+		free(g.container)
+		free(g)
+	}
 
 	Comp.deinit_signalbus(g.signal)
 	Comp.deinit_mmu(g.mmu)
@@ -91,6 +92,8 @@ deinit_gb :: proc(g: ^GB) {
 	Comp.deinit_serialtransfer(g.st)
 	Comp.deinit_cpu(g.cpu)
 	Comp.deinit_timer(g.timer)
+	Comp.deinit_mbc(g.mbc)
+	Comp.deinit_cartridge(g.cartridge)
 }
 
 step_gb :: proc(g: ^GB) {
