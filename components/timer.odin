@@ -145,6 +145,7 @@ write_timer :: proc(t: ^Timer, addr: u16, v: u8) {
 */
 step_timer :: proc(t: ^Timer, elapsed: u32) {
 	remaining := elapsed
+	t.reload_just_occured = false
 	for remaining > 0 {
 		remaining -= 4
 
@@ -155,8 +156,6 @@ step_timer :: proc(t: ^Timer, elapsed: u32) {
 			signal := get_signalbus(t.container)
 			set_flag_signal(signal, SIFlags.Timer)
 			t.reload_just_occured = true
-		} else {
-			t.reload_just_occured = false
 		}
 
 		// 2. Step the system counter by 4 T-cycles (1 M-cycle)
@@ -263,6 +262,7 @@ set_tma :: proc(t: ^Timer, v: u8) {
 }
 
 set_tima :: proc(t: ^Timer, v: u8) {
+	if t.reload_just_occured do return
 	t.tima = v
 
 	if t.tima_overflow_delay_enabled {
