@@ -86,22 +86,14 @@ import "core:time"
 
 import Sys "../system"
 
-MAX_ROM_SIZE :: 1024 * 1024 * 2 // 2MB
-
 Mmu :: struct {
-	boot_rom:         [256]u8, // always fixed size; for dmg_boot.bin
-	game_rom:         [MAX_ROM_SIZE]u8, // this can vary based on games from 512KB all the way upto 8MB
-	vram:             [8_192]u8, // 8KB video ram (unified 6KB and 2KB)
-	eram:             [8_192]u8, // 8KB external ram for cartridge
-	wram:             [8_192]u8, // unified 8KB work RAM (Bank 0 and Bank 1)
-	oam:              [160]u8,
-	hram:             [127]u8,
-	ie:               u8, // interupt enable bitmask
-	current_rom_bank: u16,
-	container:        ^Sys.Container,
-	// TODO: add apu, ppu, io(joypad),
-	// TODO: $FF50 is the hardware register which is used by Boot ROM to signal
-	// TODO: checks passed and to load from Game ROM; decide whether to add this here or not
+	eram:              [8_192]u8, // 8KB external ram for cartridge
+	wram:              [8_192]u8, // unified 8KB work RAM (Bank 0 and Bank 1)
+	hram:              [127]u8,
+	ie:                u8, // interupt enable bitmask
+	current_rom_bank:  u16,
+	boot_rom_disabled: bool,
+	container:         ^Sys.Container,
 }
 
 init_mmu :: proc(container: ^Sys.Container) -> ^Mmu {
@@ -128,7 +120,8 @@ step_mmu :: proc(m: ^Mmu) -> u32 {
 io_read :: proc(m: ^Mmu, addr: u16) -> u8 {
 	switch addr {
 	case 0xFE_00 ..= 0xFE_9F:
-		return m.oam[addr - u16(0xFE_00)]
+		ppu := get_ppu(m.container)
+		return read_ppu(ppu, addr)
 
 	case 0xFE_A0 ..= 0xFE_FF:
 		// garbage; always return this value
@@ -139,15 +132,10 @@ io_read :: proc(m: ^Mmu, addr: u16) -> u8 {
 		jpad := get_joypad(m.container)
 		return read_joypad(jpad)
 
-	case 0xFF_01:
-		// TODO: delegate to read_serialtransfer
-		// return m.ioreg[u8(0x01)] // SB
-		return u8(0)
-
-	case 0xFF_02:
-		// TODO: delegate to read_serialtransfer
-		// return m.ioreg[u8(0x02)] // SC
-		return u8(0)
+	case 0xFF_01 ..= 0xFF_02:
+		// SB & SC
+		serial := get_serialtransfer(m.container)
+		return read_serialtransfer(serial, addr)
 
 	case 0xFF_04 ..= 0xFF_07:
 		// Timer Registers (DIV, TIMA, TMA, TAC)
@@ -187,10 +175,19 @@ io_read :: proc(m: ^Mmu, addr: u16) -> u8 {
 
 io_write :: proc(m: ^Mmu, addr: u16, v: u8) {
 	switch addr {
+	case 0xFE_00 ..= 0xFE_9F:
+		ppu := get_ppu(m.container)
+		write_ppu(ppu, addr, v)
+	case 0xFE_A0 ..= 0xFE_FF:
+		return
 	case 0xFF_00:
 		jpad := get_joypad(m.container)
 		write_joypad(jpad, v)
-	//TODO: gb must check signal and set IF flag accordingly
+
+	case 0xFF_01 ..= 0xFF_02:
+		serial := get_serialtransfer(m.container)
+		write_serialtransfer(serial, addr, v)
+
 	case 0xFF_04 ..= 0xFF_07:
 		timer := get_timer(m.container)
 		write_timer(timer, addr, v)
@@ -210,6 +207,16 @@ io_write :: proc(m: ^Mmu, addr: u16, v: u8) {
 		ppu := get_ppu(m.container)
 		write_ppu(ppu, addr, v)
 
+	case 0xFF_4C ..= 0xFF_7F:
+		return
+
+	case 0xFF_80 ..= 0xFF_FE:
+		m.hram[addr - u16(0xFF_80)] = v
+
+	case 0xFF_FF:
+		signal := get_signalbus(m.container)
+		write_signalbus(signal, addr, v)
+
 	case:
 		panic("memory address out of range")
 	}
@@ -217,26 +224,22 @@ io_write :: proc(m: ^Mmu, addr: u16, v: u8) {
 
 read_mmu :: proc(m: ^Mmu, addr: u16) -> u8 {
 	switch addr {
-	case 0x00_00 ..= 0x3F_FF:
-		return m.game_rom[addr] // Bank 0
-	case 0x40_00 ..= 0x7F_FF:
-		offset := u32(addr - 0x40_00)
-		bank_start := u32(m.current_rom_bank) * 0x40_00
-		return m.game_rom[bank_start + offset]
-	case 0x80_00 ..= 0x9F_FF:
-		return m.vram[addr - 0x80_00]
-	case 0xA0_00 ..= 0xBF_FF:
-		return m.eram[addr - 0xA0_00]
+	case 0x00_00 ..= 0x7F_FF, 0xA0_00 ..= 0xBF_FF:
+		rom := get_rom(m.container)
+		return read_rom(rom, addr)
+	case 0x80_00 ..= 0x9F_FF, 0xFE_00 ..= 0xFE_9F:
+		ppu := get_ppu(m.container)
+		return read_ppu(ppu, addr)
 	case 0xC0_00 ..= 0xDF_FF:
 		return m.wram[addr - 0xC0_00]
 	case 0xE0_00 ..= 0xFD_FF:
-		return m.wram[addr - 0xE0_00] // echo ram; mirror of wram
-	case 0xFE_00 ..= 0xFE_9F:
-		return m.oam[addr - 0xFE_00]
+		return m.wram[addr - 0xE0_00] // Echo RAM
+	case 0xFF_50:
+		if m.boot_rom_disabled do return u8(0xFF)
+		return u8(0x00)
 	case 0xFF_80 ..= 0xFF_FE:
 		return m.hram[addr - 0xFF_80]
 	case:
-		// I/O Register
 		return io_read(m, addr)
 	}
 }
@@ -244,22 +247,30 @@ read_mmu :: proc(m: ^Mmu, addr: u16) -> u8 {
 
 write_mmu :: proc(m: ^Mmu, addr: u16, v: u8) {
 	switch addr {
-	case 0x00_00 ..= 0x3F_FF:
-		m.game_rom[addr] = v
-	case 0x40_00 ..= 0x7F_FF:
-		offset := u32(addr - 0x40_00)
-		bank_start := u32(m.current_rom_bank) * 0x40_00
-		m.game_rom[bank_start + offset] = v
+	case 0x00_00 ..= 0x7F_FF:
+		mbc := get_mbc(m.container)
+		write_mbc(mbc, addr, v)
 	case 0x80_00 ..= 0x9F_FF:
-		m.vram[addr - 0x80_00] = v
+		ppu := get_ppu(m.container)
+		write_ppu(ppu, addr, v)
 	case 0xA0_00 ..= 0xBF_FF:
-		m.eram[addr - 0xA0_00] = v
+		mbc := get_mbc(m.container)
+		write_mbc(mbc, addr, v)
 	case 0xC0_00 ..= 0xDF_FF:
 		m.wram[addr - 0xC0_00] = v
 	case 0xE0_00 ..= 0xFD_FF:
 		m.wram[addr - 0xE0_00] = v
 	case 0xFE_00 ..= 0xFE_9F:
-		m.oam[addr - 0xFE_00] = v
+		ppu := get_ppu(m.container)
+		write_ppu(ppu, addr, v)
+
+	case 0xFF_50:
+		// write-once only at startup; cannot be toggled
+		if m.boot_rom_disabled do return
+		else {
+			if v == u8(0x00) do return
+			m.boot_rom_disabled = true
+		}
 	case 0xFF_80 ..= 0xFF_FE:
 		m.hram[addr - 0xFF_80] = v
 	case:

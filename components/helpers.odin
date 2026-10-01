@@ -45,3 +45,7 @@ get_cartridge :: proc(c: ^system.Container) -> ^Cartridge {
 get_ppu :: proc(c: ^system.Container) -> ^Ppu {
 	return cast(^Ppu)c.ppu
 }
+
+get_rom :: proc(c: ^system.Container) -> ^Rom {
+	return cast(^Rom)c.rom
+}

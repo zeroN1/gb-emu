@@ -175,14 +175,31 @@ write_mbc :: proc(m: ^Mbc, addr: u16, v: u8) {
 				}
 
 			} else {
-				m.selected_rom_bank = (m.selected_rom_bank & 0x1F) | (u16(v & 0x03) << 5)
-				if (m.selected_rom_bank & 0x1F) == 0x00 {
-					m.selected_rom_bank += 1
+				// Mode 0: ROM Banking Mode
+				// Keep lower 5 bits (0-4) and set bits 5-6 from the written value
+				lo_5bits := m.selected_rom_bank & 0x1F
+				hi_2bits := u16(v & 0x03) << 5
+				full_bank := hi_2bits | lo_5bits
+
+				// Zero-Bank Guard: If lower 5 bits are 0x00 (e.g., banks 0x00, 0x20, 0x40, 0x60),
+				// hardware automatically remapped them to +1 (0x01, 0x21, 0x41, 0x61).
+				if (full_bank & 0x1F) == 0x00 {
+					full_bank += 1
 				}
+
+				// Mask against physical total ROM banks capacity
 				if m.total_rom_banks > 0 {
-					m.selected_rom_bank &= (m.total_rom_banks - 1)
+					full_bank &= (m.total_rom_banks - 1)
 				}
-				m.selected_rom_bank = 1 if m.selected_rom_bank == 0 else m.selected_rom_bank
+
+				// Final safety guard: Bank 0 can never be mapped into $4000-$7FFF
+				if full_bank == 0 {
+					full_bank = 1
+				}
+
+				m.selected_rom_bank = full_bank
+
+				// In ROM mode, RAM bank access is locked to Bank 0
 				m.selected_ram_bank = 0
 			}
 
@@ -240,6 +257,26 @@ write_mbc :: proc(m: ^Mbc, addr: u16, v: u8) {
 
 
 read_mbc :: proc(m: ^Mbc, addr: u16) -> u8 {
+	if !m.ram_enabled do return u8(0xFF)
+	switch m.variant {
+	case .Mbc2:
+		offset := (addr - 0xA0_00) & 0x01_FF
+		return m.sram[offset] | 0xF0
+	case .Mbc3:
+		if m.selected_rtc_reg >= 0x08 && m.selected_rtc_reg <= 0x0C {
+			rtc := m.rtc.?
+			return rtc.copy[m.selected_rtc_reg - 0x08]
+		}
+		return u8(0xFF)
+	case .Mbc1, .Mbc5:
+		if !m.cart_ram_enabled do return u8(0xFF)
+		offset := (u32(m.selected_ram_bank) * 8192) + (u32(addr) - 0xA0_00)
+		offset %= u32(len(m.sram))
+		return m.sram[offset]
+	case .None:
+		return u8(0xFF)
+	}
+
 	return u8(0xFF)
 }
 

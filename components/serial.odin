@@ -59,6 +59,8 @@ import "core:fmt"
 
 SerialTransfer :: struct {
 	rem_cycle: u32, // a countdown for remaining cycles
+	sb:        u8,
+	sc:        u8,
 	container: ^Sys.Container,
 }
 
@@ -86,7 +88,32 @@ write_serial :: proc(s: ^SerialTransfer, chunk: u8) {
 	unset_flag_signal(signal, .Serial) // set to 0 to indicate transfer done
 }
 
-step_serial :: proc(s: ^SerialTransfer, cpu_steps: u32) -> u32 {
+read_serialtransfer :: proc(s: ^SerialTransfer, addr: u16) -> u8 {
+	switch addr {
+	case 0xFF_01:
+		// SB
+		return s.sb
+	case 0xFF_02:
+		return s.sc
+
+	case:
+		panic("unknown address range")
+	}
+}
+
+write_serialtransfer :: proc(s: ^SerialTransfer, addr: u16, v: u8) {
+	switch addr {
+	case 0xFF_01:
+		// SB
+		s.sb = v
+	case 0xFF_02:
+		s.sc = v
+	case:
+		panic("unknown address range")
+	}
+}
+
+step_serialtransfer :: proc(s: ^SerialTransfer, cpu_steps: u32) -> u32 {
 	signal := get_signalbus(s.container)
 	if .SerialWrite in signal.cflags {
 		// 0x81 written to $FF02;

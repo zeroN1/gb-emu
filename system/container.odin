@@ -23,6 +23,7 @@ Container :: struct {
 	mbc:       rawptr,
 	cartridge: rawptr,
 	ppu:       rawptr,
+	rom:       rawptr,
 }
 
 Dependency :: enum u8 {

@@ -10,7 +10,6 @@ main :: proc() {
 	defer deinit_gb(gb)
 
 	Comp.load_boot_rom(gb.cartridge)
-	assert(len(gb.mmu.boot_rom) == 256, "expected boot rom to be loaded")
-	Comp.load_game_rom(gb.cartridge)
+	Comp.load_game_rom_from_disk(gb.cartridge)
 	fmt.printfln("boot rom and game rom loaded")
 }

@@ -9,6 +9,8 @@ import Sys "../system"
 
 Ppu :: struct {
 	container: ^Sys.Container,
+	vram:      [8_192]u8, // 8KB video ram (unified 6KB and 2KB)
+	oam:       [160]u8,
 }
 
 init_ppu :: proc(cont: ^Sys.Container) -> ^Ppu {
