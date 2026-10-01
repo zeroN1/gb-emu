@@ -152,12 +152,11 @@ io_read :: proc(m: ^Mmu, addr: u16) -> u8 {
 	case 0xFF_04 ..= 0xFF_07:
 		// Timer Registers (DIV, TIMA, TMA, TAC)
 		t := get_timer(m.container)
-		// TODO: delegate to read_timer
-		return get_div(t)
+		return read_timer(t, addr)
 
 	case 0xFF_0F:
 		signal := get_signalbus(m.container)
-		return 0xE0 | (signal.iflag & 0x1F)
+		return read_signalbus(signal, addr)
 
 	case 0xFF10 ..= 0xFF_3F:
 		// APU
@@ -166,8 +165,8 @@ io_read :: proc(m: ^Mmu, addr: u16) -> u8 {
 
 	case 0xFF_40 ..= 0xFF_4B:
 		// PPU & LCD controls
-		// TODO: delegate to read_ppu
-		return u8(0xFF)
+		ppu := get_ppu(m.container)
+		return read_ppu(ppu, addr)
 
 	case 0xFF_4C ..= 0xFF_7F:
 		// unmapped
@@ -192,31 +191,24 @@ io_write :: proc(m: ^Mmu, addr: u16, v: u8) {
 		jpad := get_joypad(m.container)
 		write_joypad(jpad, v)
 	//TODO: gb must check signal and set IF flag accordingly
-	case 0xFF_04:
+	case 0xFF_04 ..= 0xFF_07:
 		timer := get_timer(m.container)
-		reset_div_ic(timer)
-
-	case 0xFF_05:
-	// TIMA Timer Counter
-
-	case 0xFF_06:
-	// TMA (Timer Modulo)
-
-	case 0xFF_07:
-		// TAC
-		timer := get_timer(m.container)
-		write_tac(timer, v)
+		write_timer(timer, addr, v)
 
 	case 0xFF_0F:
 		// IF (Interrupt Flag)
 		signal := get_signalbus(m.container)
-		new_v := v & u8(0x1F) // set the lower 5 bits
-		signal.iflag = new_v
+		write_signalbus(signal, addr, v)
 
 	case 0xFF10 ..= 0xFF_3F:
 		// APU
 		apu := get_apu(m.container)
 		write_apu(apu, addr, v)
+
+	case 0xFF_40 ..= 0xFF_4B:
+		// PPU & LCD controls
+		ppu := get_ppu(m.container)
+		write_ppu(ppu, addr, v)
 
 	case:
 		panic("memory address out of range")

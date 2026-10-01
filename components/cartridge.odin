@@ -185,6 +185,5 @@ is_valid_game_rom :: proc(c: ^Cartridge) -> bool {
 	}
 
 	// TODO: add optional global checksum check; not done in real hardware but maybe useful for debugging
-
 	return true
 }

@@ -22,6 +22,7 @@ Container :: struct {
 	ticker:    rawptr,
 	mbc:       rawptr,
 	cartridge: rawptr,
+	ppu:       rawptr,
 }
 
 Dependency :: enum u8 {

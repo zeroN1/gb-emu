@@ -9,7 +9,6 @@ SignalBus :: struct {
 		Bits: [ 	7 6 5 	| 		4 		| 		3 		| 		2 		| 		1		 | 		0 		]
 					unused	|		joypad	|		serial	|		timer	|		Lcd Stat |		VBlank		
 	*/
-	iflag:     u8, // IF (Interrupt Flag)
 	flag:      u8,
 	cflags:    bit_set[SCFlags],
 	container: ^system.Container,
@@ -60,6 +59,15 @@ unset_flag_signal :: proc(s: ^SignalBus, flag: SIFlags) {
 
 is_flag_set_signal :: proc(s: ^SignalBus, flag: SIFlags) -> bool {
 	return ((s.flag >> u8(flag)) & 1) == 1
+}
+
+read_signalbus :: proc(s: ^SignalBus, addr: u16) -> u8 {
+	return 0xE0 | (s.flag & 0x1F)
+}
+
+write_signalbus :: proc(s: ^SignalBus, addr: u16, v: u8) {
+	new_flags := v & 0x1F // keep the lower 5 bits
+	s.flag = new_flags
 }
 
 get_flags_signal :: proc(s: ^SignalBus) -> bit_set[SIFlags] {

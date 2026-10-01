@@ -41,3 +41,7 @@ get_mbc :: proc(c: ^system.Container) -> ^Mbc {
 get_cartridge :: proc(c: ^system.Container) -> ^Cartridge {
 	return cast(^Cartridge)c.cartridge
 }
+
+get_ppu :: proc(c: ^system.Container) -> ^Ppu {
+	return cast(^Ppu)c.ppu
+}

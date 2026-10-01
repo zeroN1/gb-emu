@@ -4,12 +4,21 @@ import Sys "../system"
 import "core:fmt"
 
 Cpu :: struct {
-	f:         u8, // flag bit
-	r:         ^Registers8,
-	r16:       ^Registers16,
-	pc:        u16,
-	ime:       bool, // interrupt master enable
-	container: ^Sys.Container,
+	f:               u8, // flag bit
+	r:               ^Registers8,
+	r16:             ^Registers16,
+	pc:              u16,
+	ime:             bool, // interrupt master enable
+
+	// 2 flags when imm8 and imm16 instructions are encountered; this will allow the CPU
+	// to read the next 1 or 2 bytes as real value rather than instructions to execute
+	// the 3rd flag is for 2 bytes value, set to true when 1st byte is read into memory
+	// so next instruction exe cycle, decoding_imm16 == true && imm16_b1_loaded == true
+	// which instructs to load the 2nd byte and reset the flag for next instruction
+	decoding_imm8:   bool,
+	decoding_imm16:  bool,
+	imm16_b1_loaded: bool,
+	container:       ^Sys.Container,
 }
 
 init_cpu :: proc(container: ^Sys.Container) -> ^Cpu {

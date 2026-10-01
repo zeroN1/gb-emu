@@ -45,8 +45,7 @@ package components
 			- TIMA is reloaded with the value stored in TMA ($FF06).
 			- The Timer Interrupt Flag (Bit 2 of IF / $FF0F) is set to 1.
 
-	!Beware! This needs to be addressed later
-
+	
 	On real hardware, TIMA increments on a falling edge (1 -> 0) of the selected bit ANDed with the TAC 
 	enable bit:
 
@@ -60,12 +59,14 @@ import "../system"
 import "core:math/bits"
 
 Timer :: struct {
-	ic:        u16, // the internal 16-bit counter
-	div:       u8,
-	tac:       u8,
-	tima:      u8,
-	tma:       u8,
-	container: ^system.Container,
+	ic:                          u16, // the internal 16-bit counter
+	// div:                         u8,
+	tac:                         u8,
+	tima:                        u8,
+	tma:                         u8,
+	tima_overflow_delay_enabled: bool, // for M-Cycle delay in tima write when overflows 0xFF -> 0x00
+	reload_just_occured:         bool, // for reload cycle delay
+	container:                   ^system.Container,
 }
 
 TimerCounter :: enum u8 {
@@ -96,10 +97,79 @@ init_timer :: proc(container: ^system.Container) -> ^Timer {
 }
 
 deinit_timer :: proc(t: ^Timer) {
-	t.ic = 0
-	t.div = 0
-	t.tac = 0
-	t.tima = 0
+	free(t)
+
+}
+
+read_timer :: proc(t: ^Timer, addr: u16) -> u8 {
+	switch addr {
+	case 0xFF_04:
+		// DIV; any writes resets it
+		return get_div(t)
+	case 0xFF_05:
+		// TIMA
+		return t.tima
+	case 0xFF_06:
+		// TMA
+		return t.tma
+	case 0xFF_07:
+		// TAC
+		return t.tac | 0xF8
+	case:
+		panic("unknown address range")
+	}
+}
+
+write_timer :: proc(t: ^Timer, addr: u16, v: u8) {
+	switch addr {
+	case 0xFF_04:
+		// DIV; any writes resets it
+		reset_div_ic(t)
+	case 0xFF_05:
+		// TIMA
+		set_tima(t, v)
+	case 0xFF_06:
+		// TMA
+		set_tma(t, v)
+	case 0xFF_07:
+		// TAC
+		set_tac(t, v)
+	case:
+		panic("unknown address range")
+	}
+}
+
+/*
+	Params:
+		- elapsed: u32 -- T-Cycles elapsed
+*/
+step_timer :: proc(t: ^Timer, elapsed: u32) {
+	remaining := elapsed
+	for remaining > 0 {
+		remaining -= 4
+
+		// 1. Process any pending overflow reload from the previous M-cycle
+		if t.tima_overflow_delay_enabled {
+			t.tima_overflow_delay_enabled = false
+			t.tima = t.tma
+			signal := get_signalbus(t.container)
+			set_flag_signal(signal, SIFlags.Timer)
+			t.reload_just_occured = true
+		} else {
+			t.reload_just_occured = false
+		}
+
+		// 2. Step the system counter by 4 T-cycles (1 M-cycle)
+		old_signal := get_timer_signal(t)
+		t.ic += 4
+		new_signal := get_timer_signal(t)
+
+		// 3. Check for a falling-edge clock transition to increment TIMA
+		if old_signal && !new_signal {
+			incr_tima(t)
+		}
+	}
+
 }
 
 get_timer_signal :: proc(t: ^Timer) -> bool {
@@ -138,7 +208,6 @@ reset_div_ic :: proc(t: ^Timer) {
 	old := get_timer_signal(t)
 
 	t.ic = 0
-	t.div = 0
 
 	new_sig := get_timer_signal(t)
 
@@ -149,10 +218,13 @@ reset_div_ic :: proc(t: ^Timer) {
 
 incr_tima :: proc(t: ^Timer) {
 	if t.tima == u8(0xFF) {
+		// enable M-Cycle wait before update
 		// reload from tma
-		t.tima = t.tma
-		signal := get_signalbus(t.container)
-		set_flag_signal(signal, SIFlags.Timer)
+
+		// On real hardware, during the 1 M-cycle delay state between an overflow and a TMA reload, reading TIMA ($FF05) must return 0x00
+		t.tima = 0x00
+		t.tima_overflow_delay_enabled = true
+		return
 	} else {
 		t.tima += 1
 	}
@@ -162,7 +234,7 @@ is_tac_enabled :: proc(t: ^Timer) -> bool {
 	return ((t.tac >> 2) & 1) == 1
 }
 
-write_tac :: proc(t: ^Timer, v: u8) {
+set_tac :: proc(t: ^Timer, v: u8) {
 	old := get_timer_signal(t)
 	t.tac = v
 	new_sig := get_timer_signal(t)
@@ -183,10 +255,20 @@ get_tma :: proc(t: ^Timer) -> u8 {
 	return t.tma
 }
 
-// TODO: needs to be updated to handle the following:
-// TODO: Crucial Edge Case in set_tma (TIMA Overflow Reload Override)
-// TODO: If the CPU writes to TMA on the exact same M-cycle that TIMA is reloading from TMA (due to an overflow), TIMA gets loaded with the new written value, not the old TMA value.
-// TODO: need the M-cycle delay to wait before updating this since everything now happens in the same cycle
 set_tma :: proc(t: ^Timer, v: u8) {
 	t.tma = v
+	if t.reload_just_occured {
+		t.tima = v
+	}
+}
+
+set_tima :: proc(t: ^Timer, v: u8) {
+	t.tima = v
+
+	if t.tima_overflow_delay_enabled {
+		// new cpu write during overflow delay cycle;
+		// cancel the reload; set the new value as tima
+		t.tima_overflow_delay_enabled = false
+
+	}
 }
