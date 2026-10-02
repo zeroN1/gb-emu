@@ -54,7 +54,7 @@ Mbc :: struct {
 	banking_mode:         bool, // false = ROM mode; true = RAM mode
 	total_rom_banks:      u16, // read from $0x0148 address in cartridge ROM
 	total_ram_banks:      u16, // read from $0x0149 address in cartridge ROM
-	sram:                 [512]u8, // 512-nibble SRAM for MBC2; lo 4-bits used; hi 4-bits set to HIGH (1)
+	sram:                 [32768]u8, // SRAM; shared by Mbc cartridges with upto 32KB of it
 	ram_enabled:          bool,
 	rtc:                  Maybe(Rtc),
 	rtc_reg_enabled:      bool,
@@ -263,11 +263,15 @@ read_mbc :: proc(m: ^Mbc, addr: u16) -> u8 {
 		offset := (addr - 0xA0_00) & 0x01_FF
 		return m.sram[offset] | 0xF0
 	case .Mbc3:
-		if m.selected_rtc_reg >= 0x08 && m.selected_rtc_reg <= 0x0C {
+		if m.rtc_reg_enabled && m.selected_rtc_reg >= 0x08 && m.selected_rtc_reg <= 0x0C {
 			rtc := m.rtc.?
 			return rtc.copy[m.selected_rtc_reg - 0x08]
 		}
-		return u8(0xFF)
+
+		if !m.cart_ram_enabled do return u8(0xFF)
+		offset := (u32(m.selected_ram_bank) * 8192) + (u32(addr) - 0xA0_00)
+		offset %= u32(len(m.sram))
+		return m.sram[offset]
 	case .Mbc1, .Mbc5:
 		if !m.cart_ram_enabled do return u8(0xFF)
 		offset := (u32(m.selected_ram_bank) * 8192) + (u32(addr) - 0xA0_00)
