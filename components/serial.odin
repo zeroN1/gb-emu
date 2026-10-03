@@ -56,6 +56,7 @@ package components
 
 import Sys "../system"
 import "core:fmt"
+import "core:log"
 
 SerialTransfer :: struct {
 	rem_cycle: u32, // a countdown for remaining cycles
@@ -97,7 +98,8 @@ read_serialtransfer :: proc(s: ^SerialTransfer, addr: u16) -> u8 {
 		return s.sc
 
 	case:
-		panic("unknown address range")
+		log.warn("serial transfer memory access out of range; ignored")
+		return u8(0xFF)
 	}
 }
 
@@ -109,7 +111,8 @@ write_serialtransfer :: proc(s: ^SerialTransfer, addr: u16, v: u8) {
 	case 0xFF_02:
 		s.sc = v
 	case:
-		panic("unknown address range")
+		log.warn("serial transfer memory write out of range; ignored")
+		return
 	}
 }
 

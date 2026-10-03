@@ -401,7 +401,7 @@ test_mbc3_latched_rtc_read_sram_read :: proc(t: ^T.T) {
 
 @(test)
 test_mbc1_multi_bank_sram_offset :: proc(t: ^T.T) {
-	log.info("Test 6.4: Multi-Bank SRAM Offset Calculation")
+	log.info("testing multi-bank SRAM offset calculation")
 	cont, mbc := setup_test_mbc(t)
 	defer {
 		Comp.deinit_mbc(mbc)
@@ -430,7 +430,7 @@ test_mbc1_multi_bank_sram_offset :: proc(t: ^T.T) {
 
 @(test)
 test_rtc_one_second_accumulation :: proc(t: ^T.T) {
-	log.info("Test 7.1: One-Second Accumulation Step")
+	log.info("testing one-second accumulation step")
 	cont, mbc := setup_test_mbc(t)
 	defer {
 		Comp.deinit_mbc(mbc)
@@ -460,7 +460,7 @@ test_rtc_one_second_accumulation :: proc(t: ^T.T) {
 
 @(test)
 test_rtc_clock_overflow_cascade :: proc(t: ^T.T) {
-	log.info("Test 7.2: Clock Overflow Cascade")
+	log.info("testing clock overflow cascade")
 	cont, mbc := setup_test_mbc(t)
 	defer {
 		Comp.deinit_mbc(mbc)
@@ -497,7 +497,7 @@ test_rtc_clock_overflow_cascade :: proc(t: ^T.T) {
 
 @(test)
 test_rtc_halted_clock_guard :: proc(t: ^T.T) {
-	log.info("Test 7.3: Halted Clock Guard")
+	log.info("testing halted clock guard")
 	cont, mbc := setup_test_mbc(t)
 	defer {
 		Comp.deinit_mbc(mbc)

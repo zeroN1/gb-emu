@@ -34,3 +34,5 @@ read_ppu :: proc(p: ^Ppu, addr: u16) -> u8 {
 }
 
 write_ppu :: proc(p: ^Ppu, addr: u16, v: u8) {}
+
+step_ppu :: proc(p: ^Ppu, delta_t: u32) {}

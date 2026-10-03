@@ -114,9 +114,14 @@ sync_comp_cycles :: proc(t: ^Ticker, comp: TickerComponent) {
 			apu := get_apu(t.container)
 			step_apu(apu, delta_t)
 		case .Ppu:
-		// TODO: call ppu.step(ppu, delta_t)
+			ppu := get_ppu(t.container)
+			step_ppu(ppu, delta_t)
 		case .Timer:
-		// TODOL call timer.step(timer, delta_t)
+			timer := get_timer(t.container)
+			step_timer(timer, delta_t)
+		case .SerialTransfer:
+			serial := get_serialtransfer(t.container)
+			step_serialtransfer(serial, delta_t)
 		}
 	}
 }

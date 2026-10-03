@@ -1,5 +1,6 @@
 package components
 
+import "core:log"
 /*
 	An abstraction for managing I/O to boot and game ROMs
 */
@@ -52,7 +53,9 @@ read_rom :: proc(r: ^Rom, addr: u16) -> u8 {
 		offset := (u32(bank) * 16384) + (u32(addr) - 0x40_00)
 		return r.game_rom[offset]
 	case:
-		panic("unknown memory address")
+		// silently ignore
+		log.warn("rom memory access out of range; ignored")
+		return u8(0xFF) // dummy value?
 	}
 }
 

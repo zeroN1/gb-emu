@@ -1,7 +1,6 @@
 
 package components
 
-import "core:time"
 // MMU - Memory Management Unit
 // The central abstraction that controls I/O to and from the main
 // RAM (also ROM?) that is 64KB in size
@@ -86,12 +85,10 @@ import "core:time"
 
 import Sys "../system"
 
+
 Mmu :: struct {
-	eram:              [8_192]u8, // 8KB external ram for cartridge
 	wram:              [8_192]u8, // unified 8KB work RAM (Bank 0 and Bank 1)
 	hram:              [127]u8,
-	ie:                u8, // interupt enable bitmask
-	current_rom_bank:  u16,
 	boot_rom_disabled: bool,
 	container:         ^Sys.Container,
 }
@@ -119,10 +116,6 @@ step_mmu :: proc(m: ^Mmu) -> u32 {
 
 io_read :: proc(m: ^Mmu, addr: u16) -> u8 {
 	switch addr {
-	case 0xFE_00 ..= 0xFE_9F:
-		ppu := get_ppu(m.container)
-		return read_ppu(ppu, addr)
-
 	case 0xFE_A0 ..= 0xFE_FF:
 		// garbage; always return this value
 		return u8(0xFF)
@@ -160,12 +153,9 @@ io_read :: proc(m: ^Mmu, addr: u16) -> u8 {
 		// unmapped
 		return u8(0xFF)
 
-	case 0xFF_80 ..= 0xFF_FE:
-		// hram
-		return m.hram[addr - u16(0xFF_80)]
-
 	case 0xFF_FF:
-		return m.ie // IE
+		signal := get_signalbus(m.container)
+		return read_signalbus(signal, addr)
 
 	case:
 		return u8(0xFF)
@@ -175,9 +165,6 @@ io_read :: proc(m: ^Mmu, addr: u16) -> u8 {
 
 io_write :: proc(m: ^Mmu, addr: u16, v: u8) {
 	switch addr {
-	case 0xFE_00 ..= 0xFE_9F:
-		ppu := get_ppu(m.container)
-		write_ppu(ppu, addr, v)
 	case 0xFE_A0 ..= 0xFE_FF:
 		return
 	case 0xFF_00:
@@ -210,15 +197,13 @@ io_write :: proc(m: ^Mmu, addr: u16, v: u8) {
 	case 0xFF_4C ..= 0xFF_7F:
 		return
 
-	case 0xFF_80 ..= 0xFF_FE:
-		m.hram[addr - u16(0xFF_80)] = v
-
 	case 0xFF_FF:
 		signal := get_signalbus(m.container)
 		write_signalbus(signal, addr, v)
 
 	case:
-		panic("memory address out of range")
+		// ignored
+		return
 	}
 }
 
@@ -263,6 +248,24 @@ write_mmu :: proc(m: ^Mmu, addr: u16, v: u8) {
 	case 0xFE_00 ..= 0xFE_9F:
 		ppu := get_ppu(m.container)
 		write_ppu(ppu, addr, v)
+
+	case 0xFF_46:
+		// OAM DMA handling
+		// Writing value $XX triggers a transfer from source address $XX00–$XX9F to destination $FE00–$FE9F
+		// write instantly
+		ppu := get_ppu(m.container)
+		ticker := get_ticker(m.container)
+		for i in 0 ..< 160 {
+			src_addr := (u16(v) << 8) + u16(i)
+			value := read_mmu(m, src_addr)
+			write_ppu(ppu, 0xFE_00 + u16(i), value)
+		}
+		// advance ticker and sync other components by 640 T-Cycles
+		advance_ticker(ticker, 640)
+		sync_comp_cycles(ticker, TickerComponent.Timer)
+		sync_comp_cycles(ticker, TickerComponent.Ppu)
+		sync_comp_cycles(ticker, TickerComponent.Apu)
+		sync_comp_cycles(ticker, TickerComponent.SerialTransfer)
 
 	case 0xFF_50:
 		// write-once only at startup; cannot be toggled
