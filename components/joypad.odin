@@ -43,12 +43,6 @@ Joypad :: struct {
 	container: ^Sys.Container,
 }
 
-
-JoypadInSelector :: enum u8 {
-	DPad,
-	Buttons,
-}
-
 init_joypad :: proc(container: ^Sys.Container) -> ^Joypad {
 	j, err := new(Joypad)
 	if err != nil {
@@ -57,12 +51,9 @@ init_joypad :: proc(container: ^Sys.Container) -> ^Joypad {
 
 	j.container = container
 	container.jpad = j
+	j.flag = 0x30 // both input rows deselected at start
 
 	return j
-}
-
-get_selector :: proc(j: ^Joypad) -> JoypadInSelector {
-	return JoypadInSelector.Buttons if ((j.flag & (u8(1) << 5)) == 0) else JoypadInSelector.DPad
 }
 
 step_joypad :: proc(j: ^Joypad) -> u32 {
@@ -116,16 +107,28 @@ read_joypad :: proc(j: ^Joypad) -> u8 {
 */
 write_joypad :: proc(j: ^Joypad, v: u8) {
 	old := read_joypad(j) & 0x0F // lower 4 bits
-
 	j.flag = 0xC0 | (v & 0x30)
-
 	new_v := read_joypad(j) & 0x0F
 
 	if (old & ~new_v) != 0 {
 		signal := get_signalbus(j.container)
 		set_flag_signal(signal, .Joypad)
 	}
+}
 
+button_pressed_joypad :: proc(j: ^Joypad, input: JoypadInput) {
+	old := read_joypad(j) & 0x0F
+	j.selected += {input}
+	new_v := read_joypad(j) & 0x0F
+
+	if (old & ~new_v) != 0 {
+		signal := get_signalbus(j.container)
+		set_flag_signal(signal, .Joypad)
+	}
+}
+
+button_released_joypad :: proc(j: ^Joypad, input: JoypadInput) {
+	j.selected -= {input}
 }
 
 deinit_joypad :: proc(j: ^Joypad) {
