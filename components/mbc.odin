@@ -399,7 +399,7 @@ set_mbc_variant :: proc(m: ^Mbc, c_byte: u8) {
 	case 0x13:
 		set_mbc_variant_helper(m, MbcVariant.Mbc3, true, true)
 
-	// mbc4
+	// mbc5
 	case 0x19:
 		set_mbc_variant_helper(m, MbcVariant.Mbc5, false, false)
 	case 0x1A:
