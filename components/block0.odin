@@ -1,5 +1,47 @@
 package components
 
+import "core:math/bits"
+
+SpecialCmds :: enum u8 {
+	rlca = 0,
+	ld,
+	rla,
+	rra,
+	daa,
+	cpl,
+	scf,
+	ccf,
+}
+
+/*
+	Checks the jump condition for conditional jump
+*/
+check_jump_condition :: proc(c: ^Cpu, y: u8) -> bool {
+	switch y {
+	case 4:
+		return is_flag_set(c, FlagBit.Zero) == false
+	case 5:
+		return is_flag_set(c, FlagBit.Zero) == true
+	case 6:
+		return is_flag_set(c, FlagBit.Carry) == false
+	case 7:
+		return is_flag_set(c, FlagBit.Carry) == true
+	case:
+		panic("unknown jump condition")
+	}
+}
+
+/* 
+	Unsets the decoding flags and cache
+*/
+unset_decoding16_state :: proc(c: ^Cpu) {
+	c.decoding_imm16 = false
+	c.decoding_imm16_reg = 0
+	c.imm16_b1_loaded = false
+	c.imm16_b2_loaded = false
+	c.imm16_bytes = {0, 0}
+}
+
 /*
 	Does not perform any op or flag update
 	Just increments pc. PC overflow and wrap around
@@ -52,4 +94,181 @@ INC_RR :: proc(c: ^Cpu, reg: Register16) {
 DEC_RR :: proc(c: ^Cpu, reg: Register16) {
 	new_v := get_register16(c.r, c.r16, reg) - 1
 	set_register16(c.r, c.r16, reg, new_v)
+}
+
+
+/*
+	Stop cpu execution cycle. Reads one more byte in the immediate
+	cycle before going to sleep. Only joypad interrupts wakes cpu
+*/
+STOP :: proc(c: ^Cpu) {
+	if !c.stopped && !c.stop_read_next {
+		c.stop_read_next = true
+	}
+}
+
+/*
+	Conditional relative jump of PC
+*/
+JR_COND :: proc(c: ^Cpu, y: u8) {
+	cond := check_jump_condition(c, y)
+	mmu := get_mmu(c.container)
+	next_byte := read_mmu(mmu, c.pc)
+	c.pc += 1
+	if cond {
+		signed := i8(next_byte)
+		c.pc = u16(i16(c.pc) + i16(signed))
+	}
+}
+
+/*
+	Unconditional relative jump of PC
+*/
+JR_UNCOND :: proc(c: ^Cpu) {
+	mmu := get_mmu(c.container)
+	next_byte := read_mmu(mmu, c.pc)
+	c.pc += 1 // advance past the operand byte
+	signed := i8(next_byte)
+	c.pc = u16(i16(c.pc) + i16(signed))
+}
+
+/*
+	Load
+*/
+LD_RR :: proc(c: ^Cpu, y: u8) {
+	if !c.decoding_imm16 {
+		c.decoding_imm16 = true
+		c.decoding_imm16_reg = y >> 1
+		return
+	} else {
+		mmu := get_mmu(c.container)
+		if !c.imm16_b1_loaded {
+			c.imm16_bytes[0] = read_mmu(mmu, c.pc)
+			c.imm16_b1_loaded = true
+		} else {
+			c.imm16_bytes[1] = read_mmu(mmu, c.pc)
+			c.imm16_b2_loaded = true
+		}
+	}
+
+	c.pc += 1
+}
+
+/*
+	Add a 16-bit register to HL
+*/
+ADD_HL :: proc(c: ^Cpu, y: u8) {
+	reg := y >> 1
+	v := get_register16(c.r, c.r16, Register16(reg))
+	hl_v := get_register16(c.r, c.r16, Register16.hl)
+
+	half_carry := (hl_v & 0x0F_FF) + (v & 0x0F_FF) > 0x0F_FF
+	sum, did_overflow := bits.overflowing_add(v, hl_v)
+	set_register16(c.r, c.r16, Register16.hl, sum)
+
+	z := true if is_flag_set(c, FlagBit.Zero) else false
+	update_flags(c, z, false, half_carry, did_overflow)
+}
+
+/* 
+	Rotate A left
+*/
+RLCA :: proc(c: ^Cpu) {
+	v := get_register8(c.r, Register8.a)
+	b7 := v & 0x80
+	v = (v << 1) | (b7 >> 7)
+	set_register8(c.r, Register8.a, v)
+	update_flags(c, false, false, false, b7 != 0)
+}
+
+RLA :: proc(c: ^Cpu) {
+	old_carry := u8(0x01) if is_flag_set(c, FlagBit.Carry) else u8(0x00)
+	v := get_register8(c.r, Register8.a)
+	b7 := v & 0x80
+	v = (v << 1) | old_carry
+	set_register8(c.r, Register8.a, v)
+	update_flags(c, false, false, false, b7 != 0)
+}
+
+RRA :: proc(c: ^Cpu) {
+	old_carry := u8(0x01) if is_flag_set(c, FlagBit.Carry) else u8(0x00)
+	v := get_register8(c.r, Register8.a)
+	b0 := v & 0x01
+	v = (v >> 1) | (old_carry << 7)
+	set_register8(c.r, Register8.a, v)
+	update_flags(c, false, false, false, b0 != 0)
+}
+
+DAA :: proc(c: ^Cpu) {
+	n := u8(0) if !is_flag_set(c, FlagBit.Subtraction) else 1
+	h := u8(0) if !is_flag_set(c, FlagBit.HalfCarry) else 1
+	carry := u8(0) if !is_flag_set(c, FlagBit.Carry) else 1
+	v := get_register8(c.r, Register8.a)
+	lower_nib := (v & 0x0F)
+	new_v := v
+	did_carry := false
+
+	if n == 0 {
+		// add
+		if h == 1 || lower_nib > 9 {
+			new_v = v + 0x06
+		}
+
+		if carry == 1 || v > 0x99 {
+			new_v = new_v + 0x60
+			did_carry = true
+		}
+	} else {
+		// sub
+		if h == 1 {
+			new_v = v - 0x06
+		}
+
+		if carry == 1 {
+			new_v = new_v - 0x60
+			did_carry = true
+		}
+	}
+
+	set_register8(c.r, Register8.a, new_v)
+	update_flags(c, new_v == 0, n == 1, false, did_carry)
+}
+
+CPL :: proc(c: ^Cpu) {
+	v := get_register8(c.r, Register8.a)
+	v = ~v
+	set_register8(c.r, Register8.a, v)
+	z := false if !is_flag_set(c, FlagBit.Zero) else true
+	carry := false if !is_flag_set(c, FlagBit.Carry) else true
+	update_flags(c, z, true, true, carry)
+}
+
+SCF :: proc(c: ^Cpu) {
+	z := false if !is_flag_set(c, FlagBit.Zero) else true
+	update_flags(c, z, false, false, true)
+}
+
+CCF :: proc(c: ^Cpu) {
+	carry := false if !is_flag_set(c, FlagBit.Carry) else true
+	z := false if !is_flag_set(c, FlagBit.Zero) else true
+	carry = !carry
+	update_flags(c, z, false, false, carry)
+}
+
+LD_SP :: proc(c: ^Cpu) {
+	if !c.decoding_ld_sp {
+		c.decoding_ld_sp = true
+		return
+	}
+
+	mmu := get_mmu(c.container)
+	if !c.imm16_b1_loaded {
+		c.imm16_bytes[0] = read_mmu(mmu, c.pc)
+		c.imm16_b1_loaded = true
+	} else {
+		c.imm16_bytes[1] = read_mmu(mmu, c.pc)
+		c.imm16_b2_loaded = true
+	}
+
+	c.pc += 1
 }
