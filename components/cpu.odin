@@ -3,6 +3,14 @@ package components
 import Sys "../system"
 import "core:fmt"
 
+PendingOp :: enum {
+	None,
+	LD_RR,
+	LD_SP,
+	IMM_8,
+	JP,
+}
+
 Cpu :: struct {
 	f:                  u8, // flag bit
 	decoding_imm16_reg: u8,
@@ -10,20 +18,17 @@ Cpu :: struct {
 	r:                  ^Registers8,
 	r16:                ^Registers16,
 	pc:                 u16,
+	pending:            PendingOp,
 	ime:                bool, // interrupt master enable
-
 	// 2 flags when imm8 and imm16 instructions are encountered; this will allow the CPU
 	// to read the next 1 or 2 bytes as real value rather than instructions to execute
 	// the 3rd flag is for 2 bytes value, set to true when 1st byte is read into memory
 	// so next instruction exe cycle, decoding_imm16 == true && imm16_b1_loaded == true
 	// which instructs to load the 2nd byte and reset the flag for next instruction
-	decoding_imm8:      bool,
-	decoding_imm16:     bool,
 	imm16_b1_loaded:    bool,
 	imm16_b2_loaded:    bool,
 	stopped:            bool, // when STOP is encountered this flag is set. Joypad interrupt awakens it. Set in cycle after stop is instrcuted
 	stop_read_next:     bool, // to read the following byte after stop; always 0x00; this is set on cycle stop is instructed
-	decoding_ld_sp:     bool, // for LD_SP; uses imm16 props for values in the same way
 	imm16_bytes:        [2]u8,
 	container:          ^Sys.Container,
 }
@@ -136,53 +141,64 @@ execute :: proc(c: ^Cpu, opcode: u8) {
 	}
 }
 
+decode_imm16 :: proc(c: ^Cpu) {
+	if !c.imm16_b1_loaded {
+		LD_RR(c, 0) // y is ignored in these states
+	} else if !c.imm16_b2_loaded {
+		LD_RR(c, 0)
+	} else {
+		// both bytes read and cached; load
+		v := (u16(c.imm16_bytes[1]) << 8) | u16(c.imm16_bytes[0])
+		set_register16(c.r, c.r16, Register16(c.decoding_imm16_reg), v)
+		// reset
+		unset_decoding16_state(c)
+	}
+}
+
+decode_imm8 :: proc(c: ^Cpu) {
+	mmu := get_mmu(c.container)
+	next_byte := read_mmu(mmu, c.pc)
+	reg := Register8(c.decoding_imm8_reg)
+	if reg != Register8.hl {
+		set_register8(c.r, Register8(c.decoding_imm8_reg), next_byte)
+	} else {
+		addr := get_register16(c.r, c.r16, Register16.hl)
+		write_mmu(mmu, addr, next_byte)
+	}
+
+	c.pending = PendingOp.None
+	c.decoding_imm8_reg = 0
+	c.pc += 1
+}
+
+decode_ld_sp :: proc(c: ^Cpu) {
+	mmu := get_mmu(c.container)
+	if !c.imm16_b1_loaded {
+		LD_SP(c)
+	} else if !c.imm16_b2_loaded {
+		LD_SP(c)
+	} else {
+		addr := (u16(c.imm16_bytes[1]) << 8) | u16(c.imm16_bytes[0])
+		sp_v := get_register16(c.r, c.r16, Register16.sp)
+		write_mmu(mmu, addr, u8(sp_v & 0x00_FF))
+		write_mmu(mmu, addr + 1, u8((sp_v >> 8) & 0x00_FF))
+		unset_decoding16_state(c)
+
+	}
+}
+
 // after each execution block, track total
 // cycles and return at the end
 step_cpu :: proc(c: ^Cpu) -> u32 {
-	if c.decoding_imm16 {
-		if !c.imm16_b1_loaded {
-			LD_RR(c, 0) // y is ignored in these states
-		} else if !c.imm16_b2_loaded {
-			LD_RR(c, 0)
-		} else {
-			// both bytes read and cached; load
-			v := (u16(c.imm16_bytes[1]) << 8) | u16(c.imm16_bytes[0])
-			set_register16(c.r, c.r16, Register16(c.decoding_imm16_reg), v)
-			// reset
-			unset_decoding16_state(c)
-		}
-	}
-
-	if c.decoding_imm8 {
-		mmu := get_mmu(c.container)
-		next_byte := read_mmu(mmu, c.pc)
-		reg := Register8(c.decoding_imm8_reg)
-		if reg != Register8.hl {
-			set_register8(c.r, Register8(c.decoding_imm8_reg), next_byte)
-		} else {
-			addr := get_register16(c.r, c.r16, Register16.hl)
-			write_mmu(mmu, addr, next_byte)
-		}
-
-		c.decoding_imm8 = false
-		c.decoding_imm8_reg = 0
-		c.pc += 1
-	}
-
-	if c.decoding_ld_sp {
-		mmu := get_mmu(c.container)
-		if !c.imm16_b1_loaded {
-			LD_SP(c)
-		} else if !c.imm16_b2_loaded {
-			LD_SP(c)
-		} else {
-			addr := (u16(c.imm16_bytes[1]) << 8) | u16(c.imm16_bytes[0])
-			sp_v := get_register16(c.r, c.r16, Register16.sp)
-			write_mmu(mmu, addr, u8(sp_v & 0x00_FF))
-			write_mmu(mmu, addr + 1, u8((sp_v >> 8) & 0x00_FF))
-			unset_decoding16_state(c)
-			c.decoding_ld_sp = false
-		}
+	#partial switch c.pending {
+	case .None:
+		break
+	case .LD_RR:
+		decode_imm16(c)
+	case .LD_SP:
+		decode_ld_sp(c)
+	case .IMM_8:
+		decode_imm8(c)
 
 	}
 
@@ -262,7 +278,7 @@ exe_block0_cmd :: proc(c: ^Cpu, y: u8, z: u8) {
 		DECR(c, Register8(y))
 	} else if z == 6 {
 		// 8-bit imm read
-		c.decoding_imm8 = true
+		c.pending = PendingOp.IMM_8
 		c.decoding_imm8_reg = y
 	} else if z == 7 {
 		// rotate a and special instructions

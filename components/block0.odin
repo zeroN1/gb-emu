@@ -35,7 +35,7 @@ check_jump_condition :: proc(c: ^Cpu, y: u8) -> bool {
 	Unsets the decoding flags and cache
 */
 unset_decoding16_state :: proc(c: ^Cpu) {
-	c.decoding_imm16 = false
+	c.pending = PendingOp.None
 	c.decoding_imm16_reg = 0
 	c.imm16_b1_loaded = false
 	c.imm16_b2_loaded = false
@@ -136,8 +136,8 @@ JR_UNCOND :: proc(c: ^Cpu) {
 	Load
 */
 LD_RR :: proc(c: ^Cpu, y: u8) {
-	if !c.decoding_imm16 {
-		c.decoding_imm16 = true
+	if c.pending != .LD_RR {
+		c.pending = PendingOp.LD_RR
 		c.decoding_imm16_reg = y >> 1
 		return
 	} else {
@@ -256,8 +256,8 @@ CCF :: proc(c: ^Cpu) {
 }
 
 LD_SP :: proc(c: ^Cpu) {
-	if !c.decoding_ld_sp {
-		c.decoding_ld_sp = true
+	if c.pending != .LD_SP {
+		c.pending = PendingOp.LD_SP
 		return
 	}
 
