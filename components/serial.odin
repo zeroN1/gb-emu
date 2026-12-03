@@ -86,7 +86,7 @@ write_serial :: proc(s: ^SerialTransfer, chunk: u8) {
 	fmt.printf("%c ", chunk) // dumping to stdout is considered transfer
 	signal := get_signalbus(s.container)
 	signal.cflags -= {.SerialWrite}
-	unset_flag_signal(signal, .Serial) // set to 0 to indicate transfer done
+	set_flag_signal(signal, .Serial)
 }
 
 read_serialtransfer :: proc(s: ^SerialTransfer, addr: u16) -> u8 {
@@ -110,6 +110,11 @@ write_serialtransfer :: proc(s: ^SerialTransfer, addr: u16, v: u8) {
 		s.sb = v
 	case 0xFF_02:
 		s.sc = v
+		if (v & 0x81) == 0x81 {
+			s.rem_cycle = 512
+			signal := get_signalbus(s.container)
+			signal.cflags += {.SerialWrite}
+		}
 	case:
 		log.warn("serial transfer memory write out of range; ignored")
 		return
@@ -118,9 +123,31 @@ write_serialtransfer :: proc(s: ^SerialTransfer, addr: u16, v: u8) {
 
 step_serialtransfer :: proc(s: ^SerialTransfer, cpu_steps: u32) -> u32 {
 	signal := get_signalbus(s.container)
-	if .SerialWrite in signal.cflags {
-		// 0x81 written to $FF02;
+	b7 := s.sc & 0x80
+	b0 := s.sc & 0x01
+
+	if b7 == 0 {
+		return u32(0)
 	}
+
+	if b0 == 0 {
+		return u32(0)
+	}
+
+	if cpu_steps >= s.rem_cycle {
+		s.rem_cycle = 0
+	} else {
+		s.rem_cycle -= cpu_steps
+	}
+
+
+	if s.rem_cycle <= 0 {
+		write_serialtransfer(s, 0xFF_01, 0xFF)
+		s.sc &= ~u8(0x80)
+		set_flag_signal(signal, .Serial)
+		signal.cflags -= {.SerialWrite}
+	}
+
 
 	return u32(0)
 }
