@@ -8,12 +8,19 @@ PendingOp :: enum {
 	LD_RR,
 	LD_SP,
 	IMM_8,
-	JP,
+	JP_UNCOND,
 	RET_COND,
 	POP,
 	PUSH,
 	CALL_UNCOND,
 	CALL_COND,
+	IMM_ALU,
+	RET,
+	RETI,
+	JP_COND,
+	LD_IMM16_A,
+	LD_A_IMM16,
+	RST,
 }
 
 Cpu :: struct {
@@ -34,6 +41,8 @@ Cpu :: struct {
 	imm16_b2_loaded:    bool,
 	stopped:            bool, // when STOP is encountered this flag is set. Joypad interrupt awakens it. Set in cycle after stop is instrcuted
 	stop_read_next:     bool, // to read the following byte after stop; always 0x00; this is set on cycle stop is instructed
+	pending_ime:        bool,
+	halted:             bool, // skip step_cpu if halted
 	imm16_bytes:        [2]u8,
 	container:          ^Sys.Container,
 }
@@ -140,7 +149,7 @@ execute :: proc(c: ^Cpu, opcode: u8) {
 		// block 2 command
 		exe_block2_cmd(c, y, z)
 	case 3:
-	// block 3 command
+		exe_block3_cmd(c, y, z)
 	case:
 		panic("unknown block")
 	}
@@ -195,7 +204,7 @@ decode_ld_sp :: proc(c: ^Cpu) {
 // after each execution block, track total
 // cycles and return at the end
 step_cpu :: proc(c: ^Cpu) -> u32 {
-	#partial switch c.pending {
+	switch c.pending {
 	case .None:
 		break
 	case .LD_RR:
@@ -212,7 +221,30 @@ step_cpu :: proc(c: ^Cpu) -> u32 {
 		PUSH(c, c.decoding_imm16_reg)
 	case .CALL_UNCOND:
 		CALL_UNCOND(c, c.decoding_imm16_reg)
+	case .CALL_COND:
+		CALL_COND(c, c.decoding_imm16_reg)
+	case .IMM_ALU:
+		IMM_ALU(c, c.decoding_imm8_reg)
+	case .JP_UNCOND:
+		JP_UNCOND_CB(c)
+	case .RET:
+		RET(c)
+	case .RETI:
+		RETI(c)
+	case .JP_COND:
+		JP_COND(c, c.decoding_imm16_reg)
+	case .LD_IMM16_A:
+		LD_IMM16_A(c, c.decoding_imm16_reg)
+	case .LD_A_IMM16:
+		LD_A_IMM16(c, c.decoding_imm16_reg)
+	case .RST:
+		RST(c, c.decoding_imm16_reg)
 
+	}
+
+	if c.pending_ime {
+		c.pending_ime = false
+		c.ime = true
 	}
 
 	return u32(0)
@@ -361,18 +393,85 @@ exe_block3_cmd :: proc(c: ^Cpu, y: u8, z: u8) {
 		switch y {
 		case 0 ..= 3:
 			RET_COND(c, y)
+		case 4:
+			LDH(c, y)
+		case 5:
+			ADD_SP(c, y)
+		case 6:
+			LDH_A(c, y)
+		case 7:
+			LD_HL(c, y)
 		}
+
 	case 1:
-		break
+		q := y & 1
+		p := y >> 1
+		if q == 0 {
+			POP(c, y)
+		} else {
+			switch p {
+			case 0:
+				RET(c)
+			case 1:
+				RETI(c)
+			case 2:
+				JP_HL(c)
+			case 3:
+				LD_SP_HL(c, y)
+			}
+		}
+
 	case 2:
-		break
+		switch y {
+		case 0 ..= 3:
+			JP_COND(c, y)
+		case 4:
+			LD_C_A(c, y)
+		case 5:
+			LD_IMM16_A(c, y)
+		case 6:
+			LD_A_C(c, y)
+		case 7:
+			LD_A_IMM16(c, y)
+		}
+
 	case 3:
 		switch y {
 		case 0:
 			JP_UNCOND_CB(c)
-		case:
-			panic("unknown block3 cmd")
+		case 1:
+			CB_PREF(c, y)
+		case 6:
+			DI(c)
+		case 7:
+			EI(c)
+
 		}
+
+	case 4:
+		switch y {
+		case 0 ..= 3:
+			CALL_COND(c, y)
+		}
+
+	case 5:
+		q := y & 1
+		p := y >> 1
+
+		if q == 0 {
+			PUSH(c, y)
+		} else {
+			if p == 0 {
+				CALL_UNCOND(c, y)
+			}
+		}
+
+	case 6:
+		IMM_ALU(c, y)
+
+	case 7:
+		RST(c, y)
+
 	case:
 		panic("unknown block3 cmd")
 	}

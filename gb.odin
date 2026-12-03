@@ -60,6 +60,7 @@ init_gb :: proc() -> ^GB {
 	g.mbc = Comp.init_mbc(container)
 	g.cartridge = Comp.init_cartridge(container)
 
+	g.container = container
 
 	return g
 }

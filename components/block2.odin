@@ -3,7 +3,6 @@ package components
 import "core:math/bits"
 
 ADD :: proc(c: ^Cpu, src: Register8) {
-	low_mask := u8(0xF)
 	value := get_register8(c.r, src)
 	a_val := get_register8(c.r, Register8.a)
 

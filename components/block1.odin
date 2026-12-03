@@ -8,5 +8,5 @@ LD :: proc(c: ^Cpu, dest: Register8, src: Register8) {
 }
 
 HALT :: proc(c: ^Cpu) {
-	log.info("HALTING")
+	c.halted = true
 }
