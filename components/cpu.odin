@@ -9,6 +9,11 @@ PendingOp :: enum {
 	LD_SP,
 	IMM_8,
 	JP,
+	RET_COND,
+	POP,
+	PUSH,
+	CALL_UNCOND,
+	CALL_COND,
 }
 
 Cpu :: struct {
@@ -199,6 +204,14 @@ step_cpu :: proc(c: ^Cpu) -> u32 {
 		decode_ld_sp(c)
 	case .IMM_8:
 		decode_imm8(c)
+	case .RET_COND:
+		RET_COND(c, c.decoding_imm16_reg)
+	case .POP:
+		POP(c, c.decoding_imm16_reg)
+	case .PUSH:
+		PUSH(c, c.decoding_imm16_reg)
+	case .CALL_UNCOND:
+		CALL_UNCOND(c, c.decoding_imm16_reg)
 
 	}
 
@@ -342,7 +355,28 @@ exe_block2_cmd :: proc(c: ^Cpu, y: u8, z: u8) {
 	}
 }
 
-exe_block3_cmd :: proc(c: ^Cpu, y: u8, z: u8) {}
+exe_block3_cmd :: proc(c: ^Cpu, y: u8, z: u8) {
+	switch z {
+	case 0:
+		switch y {
+		case 0 ..= 3:
+			RET_COND(c, y)
+		}
+	case 1:
+		break
+	case 2:
+		break
+	case 3:
+		switch y {
+		case 0:
+			JP_UNCOND_CB(c)
+		case:
+			panic("unknown block3 cmd")
+		}
+	case:
+		panic("unknown block3 cmd")
+	}
+}
 
 inc_pc :: proc(c: ^Cpu) {
 	c.pc += 1

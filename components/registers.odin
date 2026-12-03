@@ -14,6 +14,7 @@ package components
 */
 Registers8 :: struct {
 	reg: [8]u8,
+	f:   u8, // this 8-bit register is mapped out to keep symmetry for selection logic; adding it to reg breaks at Register8(X) code
 }
 
 Registers16 :: struct {
@@ -42,6 +43,7 @@ Register16 :: enum {
 	// only the following two are physical 16-bit registers
 	sp,
 	pc,
+	af,
 }
 
 /*
@@ -110,6 +112,8 @@ get_register16 :: proc(r: ^Registers8, r16: ^Registers16, type: Register16) -> u
 		return r16.reg[0]
 	case .hl:
 		return u16(r.reg[u8(Register8.h)]) << 8 | u16(r.reg[u8(Register8.l)])
+	case .af:
+		return u16(r.reg[u8(Register8.a)]) << 8 | u16(r.f)
 	case:
 		panic("Bad 16 bit register")
 	}
@@ -135,6 +139,9 @@ set_register16 :: proc(r: ^Registers8, r16: ^Registers16, type: Register16, v: u
 		r16.reg[1] = v
 	case .pc:
 		r16.reg[0] = v
+	case .af:
+		r.reg[u8(Register8.a)] = hi
+		r.f = lo
 	case:
 		panic("Bad 16 bit registers")
 
