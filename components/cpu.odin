@@ -153,7 +153,7 @@ execute :: proc(c: ^Cpu, opcode: u8) -> u32 {
 		panic("unknown block")
 	}
 
-	return Sys.C_1M
+	return 0
 }
 
 decode_imm16 :: proc(c: ^Cpu) {

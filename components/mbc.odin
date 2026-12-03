@@ -1,5 +1,8 @@
 package components
 
+import "core:fmt"
+import "core:log"
+import "core:math"
 /*
 	Memory Bank Controller (MBC)
 	----------------------------
@@ -76,6 +79,28 @@ init_mbc :: proc(cont: ^Sys.Container) -> ^Mbc {
 setup_mbc_from_cart_header :: proc(m: ^Mbc, header: []u8) {
 	// decode the header bytes of the cartridge and setup the MBC
 	// this is for enabling RTC and setting up RAM size and banks initially
+	cart_type := header[0x01_47]
+	set_mbc_variant(m, cart_type)
+
+	rom_sz_code := header[0x01_48]
+	m.total_rom_banks = u16(math.pow(f16(2), f16(rom_sz_code + 1)))
+
+	ram_sz_code := header[0x01_49]
+	switch ram_sz_code {
+	case 0x00 ..= 0x01:
+		m.total_ram_banks = 0
+	case 0x02:
+		m.total_ram_banks = 1
+	case 0x03:
+		m.total_ram_banks = 4
+	case 0x04:
+		m.total_ram_banks = 16
+	case 0x05:
+		m.total_ram_banks = 8
+	case:
+		log.errorf("unknown ram_sz_code = %v", ram_sz_code)
+		panic("error setting up mbc from cart header")
+	}
 }
 
 deinit_mbc :: proc(m: ^Mbc) {

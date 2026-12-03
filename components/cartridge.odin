@@ -95,7 +95,6 @@ load_boot_rom :: proc(c: ^Cartridge) -> bool {
 }
 
 load_game_rom_from_disk :: proc(c: ^Cartridge) -> bool {
-	mmu := get_mmu(c.container)
 	wd, wd_err := os.get_working_directory(context.allocator)
 	if wd_err != nil {
 		log.errorf("could not get working directory: %v\n", wd_err)
@@ -136,6 +135,9 @@ load_game_rom_from_disk :: proc(c: ^Cartridge) -> bool {
 		log.error("invalid or corrupted game rom file")
 		return false
 	}
+
+	mbc := get_mbc(c.container)
+	setup_mbc_from_cart_header(mbc, buff[:])
 
 	rom := get_rom(c.container)
 	load_game_rom_to_memory(rom, buff[:], bytes_read)
