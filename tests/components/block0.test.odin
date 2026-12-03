@@ -562,6 +562,12 @@ test_blk0_ld_rr :: proc(t: ^T.T) {
 	log.info("testing block 0 LD rr, u16 (16-bit immediate load)")
 	cont, c, mmu, rom := setup_blk0_test(t)
 	defer teardown_blk0_test(cont, c, mmu, rom)
+	signal := Comp.init_signalbus(cont)
+	ticker := Comp.init_ticker(cont)
+	defer {
+		Comp.deinit_signalbus(signal)
+		Comp.deinit_ticker(ticker)
+	}
 
 	flags: Comp.Flags
 
@@ -1071,6 +1077,12 @@ test_blk0_ld_sp :: proc(t: ^T.T) {
 	log.info("testing block 0 LD (u16), SP")
 	cont, c, mmu, rom := setup_blk0_test(t)
 	defer teardown_blk0_test(cont, c, mmu, rom)
+	signal := Comp.init_signalbus(cont)
+	ticker := Comp.init_ticker(cont)
+	defer {
+		Comp.deinit_signalbus(signal)
+		Comp.deinit_ticker(ticker)
+	}
 
 	flags: Comp.Flags
 

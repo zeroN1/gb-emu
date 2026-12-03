@@ -140,7 +140,6 @@ step_serialtransfer :: proc(s: ^SerialTransfer, cpu_steps: u32) -> u32 {
 		s.rem_cycle -= cpu_steps
 	}
 
-
 	if s.rem_cycle <= 0 {
 		write_serialtransfer(s, 0xFF_01, 0xFF)
 		s.sc &= ~u8(0x80)
