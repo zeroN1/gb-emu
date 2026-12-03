@@ -29,7 +29,7 @@ test_cpu_init :: proc(t: ^T.T) {
 		typeid_of(type_of(c.r16)) == typeid_of(^Comp.Registers16),
 		"expected r16 to be of type ^Registers16",
 	)
-	T.expect(t, c.f == 0, "expected flag bit to be 0 at init")
+	T.expect(t, c.r.f == 0, "expected flag bit to be 0 at init")
 	T.expect(t, c.pc == 0, "expected pc to be 0 at init")
 	T.expect(t, type_of(c.pc) == u16, "expected pc to be of type u16")
 }
@@ -44,7 +44,7 @@ test_flag_set_unset :: proc(t: ^T.T) {
 		free(cont)
 	}
 
-	T.expect(t, c.f == 0, "expected flag to 0 at init")
+	T.expect(t, c.r.f == 0, "expected flag to 0 at init")
 
 	for i in 4 ..= 7 {
 		bit := Comp.FlagBit(u8(i))

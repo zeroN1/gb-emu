@@ -36,7 +36,7 @@ test_blk2_add :: proc(t: ^T.T) {
 		free(cont)
 	}
 
-	T.expect(t, c.f == 0, "expected flag to be 0 after init")
+	T.expect(t, c.r.f == 0, "expected flag to be 0 after init")
 
 	flags: Comp.Flags
 

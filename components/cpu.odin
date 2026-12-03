@@ -24,7 +24,6 @@ PendingOp :: enum {
 }
 
 Cpu :: struct {
-	f:                  u8, // flag bit
 	decoding_imm16_reg: u8,
 	decoding_imm8_reg:  u8,
 	r:                  ^Registers8,
@@ -55,7 +54,6 @@ init_cpu :: proc(container: ^Sys.Container) -> ^Cpu {
 	c.container = container
 	c.r = init_registers8()
 	c.r16 = init_registers16()
-	c.f = 0
 	c.pc = 0
 
 	// hoist itself to the container
@@ -77,7 +75,7 @@ deinit_cpu :: proc(c: ^Cpu) {
 }
 
 get_flags :: proc(c: ^Cpu, f: ^Flags) {
-	fbit := c.f
+	fbit := c.r.f
 	f.zero = ((fbit >> u8(FlagBit.Zero)) & 1) != 0
 	f.subtraction = ((fbit >> u8(FlagBit.Subtraction)) & 1) != 0
 	f.half_carry = ((fbit >> u8(FlagBit.HalfCarry)) & 1) != 0
@@ -85,15 +83,15 @@ get_flags :: proc(c: ^Cpu, f: ^Flags) {
 }
 
 set_flag_bit :: proc(c: ^Cpu, bit: FlagBit) {
-	c.f |= (1 << u8(bit))
+	c.r.f |= (1 << u8(bit))
 }
 
 unset_flag_bit :: proc(c: ^Cpu, bit: FlagBit) {
-	c.f &= ~u8(1 << u8(bit))
+	c.r.f &= ~u8(1 << u8(bit))
 }
 
 is_flag_set :: proc(c: ^Cpu, bit: FlagBit) -> bool {
-	return ((c.f >> u8(bit)) & 1) == 1
+	return ((c.r.f >> u8(bit)) & 1) == 1
 }
 
 update_flags :: proc(c: ^Cpu, z: bool, n: bool, h: bool, carry: bool) {
