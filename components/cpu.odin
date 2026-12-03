@@ -147,7 +147,8 @@ execute :: proc(c: ^Cpu, opcode: u8) {
 		// block 2 command
 		exe_block2_cmd(c, y, z)
 	case 3:
-		exe_block3_cmd(c, y, z)
+		is_cb := opcode == 0xCB
+		exe_block3_cmd(c, y, z, is_cb)
 	case:
 		panic("unknown block")
 	}
@@ -385,7 +386,11 @@ exe_block2_cmd :: proc(c: ^Cpu, y: u8, z: u8) {
 	}
 }
 
-exe_block3_cmd :: proc(c: ^Cpu, y: u8, z: u8) {
+exe_block3_cmd :: proc(c: ^Cpu, y: u8, z: u8, is_cb: bool = false) {
+	if is_cb {
+		exe_cb_cmd(c)
+		return
+	}
 	switch z {
 	case 0:
 		switch y {
@@ -437,8 +442,7 @@ exe_block3_cmd :: proc(c: ^Cpu, y: u8, z: u8) {
 		switch y {
 		case 0:
 			JP_UNCOND_CB(c)
-		case 1:
-			CB_PREF(c, y)
+
 		case 6:
 			DI(c)
 		case 7:
@@ -472,6 +476,45 @@ exe_block3_cmd :: proc(c: ^Cpu, y: u8, z: u8) {
 
 	case:
 		panic("unknown block3 cmd")
+	}
+}
+
+exe_cb_cmd :: proc(c: ^Cpu) {
+	mmu := get_mmu(c.container)
+	sub_op := read_mmu(mmu, c.pc)
+	c.pc += 1
+
+	x := (sub_op >> 6) & 0x03
+	y := (sub_op >> 3) & 0x07
+	z := sub_op & 0x07
+
+	switch x {
+	case 0:
+		// rotate and shift on HL
+		switch y {
+		case 0:
+			CB_RLC(c, z)
+		case 1:
+			CB_RRC(c, z)
+		case 2:
+			CB_RL(c, z)
+		case 3:
+			CB_RR(c, z)
+		case 4:
+			CB_SLA(c, z)
+		case 5:
+			CB_SRA(c, z)
+		case 6:
+			CB_SWAP(c, z)
+		case 7:
+			CB_SRL(c, z)
+		}
+	case 1:
+		CB_BIT(c, y, z)
+	case 2:
+		CB_RES(c, y, z)
+	case 3:
+		CB_SET(c, y, z)
 	}
 }
 

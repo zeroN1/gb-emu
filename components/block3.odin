@@ -513,8 +513,6 @@ EI :: proc(c: ^Cpu) {
 	c.pending_ime = true
 }
 
-CB_PREF :: proc(c: ^Cpu, y: u8) {}
-
 RST :: proc(c: ^Cpu, y: u8) {
 	mmu := get_mmu(c.container)
 	sp := get_register16(c.r, c.r16, Register16.sp)
