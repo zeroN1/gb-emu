@@ -206,7 +206,7 @@ decode_ld_sp :: proc(c: ^Cpu) {
 // cycles and return at the end
 step_cpu :: proc(c: ^Cpu) -> u32 {
 
-	// 2. check halt state
+	// 1. check halt state
 	if c.halted {
 		signal := get_signalbus(c.container)
 		if (signal.flag & signal.ie) != 0 {
@@ -222,7 +222,7 @@ step_cpu :: proc(c: ^Cpu) -> u32 {
 	signal := get_signalbus(c.container)
 	mmu := get_mmu(c.container)
 
-	// 3. check pending ops
+	// 2. check pending ops
 	switch c.pending {
 	case .None:
 		break
@@ -307,7 +307,7 @@ step_cpu :: proc(c: ^Cpu) -> u32 {
 
 	}
 
-	// 4. handle stop
+	// 3. handle stop
 	if c.stopped {
 		if is_flag_set_signal(signal, SIFlags.Joypad) {
 			c.stopped = false
@@ -318,7 +318,7 @@ step_cpu :: proc(c: ^Cpu) -> u32 {
 		}
 	}
 
-	// 5. handle interrupts
+	// 4. handle interrupts
 	if c.ime {
 		if (signal.flag & signal.ie) != 0 {
 			for flag in SIF_FLAGS_LIST {
@@ -355,7 +355,7 @@ step_cpu :: proc(c: ^Cpu) -> u32 {
 		}
 	}
 
-	// 6. fetch and execute
+	// 5. fetch and execute
 	total := u32(0)
 	opcode := read_mmu(mmu, c.pc)
 	c.pc += 1
