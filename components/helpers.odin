@@ -49,3 +49,6 @@ get_ppu :: proc(c: ^system.Container) -> ^Ppu {
 get_rom :: proc(c: ^system.Container) -> ^Rom {
 	return cast(^Rom)c.rom
 }
+
+SIF_FLAGS_LIST :: [5]SIFlags{.VBlank, .LcdStat, .Timer, .Serial, .Joypad}
+IEH_VECTOR :: [5]u16{0x00_40, 0x00_48, 0x00_50, 0x00_58, 0x00_60}

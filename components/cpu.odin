@@ -130,7 +130,7 @@ cp_val :: proc(c: ^Cpu, val: u8) {
 	update_flags(c, diff == 0, true, h, a < val)
 }
 
-execute :: proc(c: ^Cpu, opcode: u8) {
+execute :: proc(c: ^Cpu, opcode: u8) -> u32 {
 	x := (opcode >> 6) & 0x03
 	y := (opcode >> 3) & 0x07
 	z := opcode & 0x07
@@ -152,6 +152,8 @@ execute :: proc(c: ^Cpu, opcode: u8) {
 	case:
 		panic("unknown block")
 	}
+
+	return Sys.C_1M
 }
 
 decode_imm16 :: proc(c: ^Cpu) {
@@ -203,50 +205,177 @@ decode_ld_sp :: proc(c: ^Cpu) {
 // after each execution block, track total
 // cycles and return at the end
 step_cpu :: proc(c: ^Cpu) -> u32 {
+
+	// 2. check halt state
+	if c.halted {
+		signal := get_signalbus(c.container)
+		if (signal.flag & signal.ie) != 0 {
+			c.halted = false
+		}
+
+		if c.halted {
+			return Sys.C_1M // 4 T-Cycles consumed at halt
+		}
+	}
+
+	ticker := get_ticker(c.container)
+	signal := get_signalbus(c.container)
+	mmu := get_mmu(c.container)
+
+	// 3. check pending ops
 	switch c.pending {
 	case .None:
 		break
 	case .LD_RR:
 		decode_imm16(c)
+		advance_ticker(ticker, Sys.C_1M)
+		return Sys.C_1M
+
 	case .LD_SP:
 		decode_ld_sp(c)
+		advance_ticker(ticker, Sys.C_1M)
+		return Sys.C_1M
+
 	case .IMM_8:
 		decode_imm8(c)
+		advance_ticker(ticker, Sys.C_1M)
+		return Sys.C_1M
+
 	case .RET_COND:
 		RET_COND(c, c.decoding_imm16_reg)
+		advance_ticker(ticker, Sys.C_1M)
+		return Sys.C_1M
+
 	case .POP:
 		POP(c, c.decoding_imm16_reg)
+		advance_ticker(ticker, Sys.C_1M)
+		return Sys.C_1M
+
 	case .PUSH:
 		PUSH(c, c.decoding_imm16_reg)
+		advance_ticker(ticker, Sys.C_1M)
+		return Sys.C_1M
+
 	case .CALL_UNCOND:
 		CALL_UNCOND(c, c.decoding_imm16_reg)
+		advance_ticker(ticker, Sys.C_1M)
+		return Sys.C_1M
+
 	case .CALL_COND:
 		CALL_COND(c, c.decoding_imm16_reg)
+		advance_ticker(ticker, Sys.C_1M)
+		return Sys.C_1M
+
 	case .IMM_ALU:
 		IMM_ALU(c, c.decoding_imm8_reg)
+		advance_ticker(ticker, Sys.C_1M)
+		return Sys.C_1M
+
 	case .JP_UNCOND:
 		JP_UNCOND_CB(c)
+		advance_ticker(ticker, Sys.C_1M)
+		return Sys.C_1M
+
 	case .RET:
 		RET(c)
+		advance_ticker(ticker, Sys.C_1M)
+		return Sys.C_1M
+
 	case .RETI:
 		RETI(c)
+		advance_ticker(ticker, Sys.C_1M)
+		return Sys.C_1M
 	case .JP_COND:
 		JP_COND(c, c.decoding_imm16_reg)
+		advance_ticker(ticker, Sys.C_1M)
+		return Sys.C_1M
+
 	case .LD_IMM16_A:
 		LD_IMM16_A(c, c.decoding_imm16_reg)
+		advance_ticker(ticker, Sys.C_1M)
+		return Sys.C_1M
+
 	case .LD_A_IMM16:
 		LD_A_IMM16(c, c.decoding_imm16_reg)
+		advance_ticker(ticker, Sys.C_1M)
+		return Sys.C_1M
+
 	case .RST:
 		RST(c, c.decoding_imm16_reg)
+		advance_ticker(ticker, Sys.C_1M)
+		return Sys.C_1M
 
 	}
+
+	// 4. handle stop
+	if c.stopped {
+		if is_flag_set_signal(signal, SIFlags.Joypad) {
+			c.stopped = false
+			unset_flag_signal(signal, .Joypad)
+		} else {
+			advance_ticker(ticker, Sys.C_1M)
+			return Sys.C_1M
+		}
+	}
+
+	// 5. handle interrupts
+	if c.ime {
+		if (signal.flag & signal.ie) != 0 {
+			for flag in SIF_FLAGS_LIST {
+				if (signal.flag & signal.ie & (1 << u8(flag))) != 0 {
+
+					unset_flag_signal(signal, flag)
+					c.ime = false
+
+					sp := get_register16(c.r, c.r16, Register16.sp)
+					set_register16(c.r, c.r16, Register16.sp, sp - 1)
+					sp = get_register16(c.r, c.r16, Register16.sp)
+					write_mmu(mmu, sp, u8(c.pc >> 8))
+
+					set_register16(c.r, c.r16, Register16.sp, sp - 1)
+					write_mmu(mmu, sp - 1, u8(c.pc & 0x00_FF))
+
+					switch flag {
+					case .VBlank:
+						c.pc = IEH_VECTOR[0]
+					case .LcdStat:
+						c.pc = IEH_VECTOR[1]
+					case .Timer:
+						c.pc = IEH_VECTOR[2]
+					case .Serial:
+						c.pc = IEH_VECTOR[3]
+					case .Joypad:
+						c.pc = IEH_VECTOR[4]
+					}
+
+					advance_ticker(ticker, Sys.C_1M * 5)
+					return Sys.C_1M * 5
+				}
+			}
+		}
+	}
+
+	// 6. fetch and execute
+	total := u32(0)
+	opcode := read_mmu(mmu, c.pc)
+	c.pc += 1
+	advance_ticker(ticker, Sys.C_1M)
+	total += Sys.C_1M
+
+	count := execute(c, opcode)
+	advance_ticker(ticker, count)
+	total += count
+	sync_comp_cycles(ticker, .Timer)
+	sync_comp_cycles(ticker, .Ppu)
+	sync_comp_cycles(ticker, .Apu)
+	sync_comp_cycles(ticker, .SerialTransfer)
 
 	if c.pending_ime {
 		c.pending_ime = false
 		c.ime = true
 	}
 
-	return u32(0)
+	return total
 }
 
 exe_block0_cmd :: proc(c: ^Cpu, y: u8, z: u8) {
