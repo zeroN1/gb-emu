@@ -5,7 +5,6 @@ package components
 	Cartridge will delegate read/write and use MMU.rom to
 	load the Game ROM and Boot Rom
 */
-// TODO: fix the loading by delegating to ROM
 
 import Sys "../system"
 import "core:fmt"
@@ -94,42 +93,20 @@ load_boot_rom :: proc(c: ^Cartridge) -> bool {
 	return true
 }
 
-load_game_rom_from_disk :: proc(c: ^Cartridge) -> bool {
-	wd, wd_err := os.get_working_directory(context.allocator)
-	if wd_err != nil {
-		log.errorf("could not get working directory: %v\n", wd_err)
-		return false
-	}
-	rom_path, path_alloc_err := os.join_path([]string{wd, "roms", GAME_ROM}, context.allocator)
-	if path_alloc_err != nil {
-		log.error("could not get working directory")
-		return false
-	}
-
-	rom_abs_path, abs_path_err := os.get_absolute_path(rom_path, context.allocator)
+load_game_rom_from_disk :: proc(c: ^Cartridge, path: string) -> bool {
+	rom_abs_path, abs_path_err := os.get_absolute_path(path, context.allocator)
 	if abs_path_err != nil {
 		log.errorf("could not get absolute path to rom: %v\n", abs_path_err)
 		return false
 	}
+	defer mem.delete_string(rom_abs_path, context.allocator)
 
-	file, file_err := os.open(rom_abs_path, {.Read})
-	if file_err != nil {
-		log.errorf("could not open file: %v\n", file_err)
+	buff, err := os.read_entire_file(rom_abs_path, context.allocator)
+	if err != nil {
+		log.errorf("could not read game rom file: %v\n", rom_abs_path)
 		return false
 	}
-	defer {
-		mem.delete_string(wd, context.allocator)
-		mem.delete_string(rom_path, context.allocator)
-		mem.delete_string(rom_abs_path, context.allocator)
-		os.close(file)
-	}
-
-	buff: [GAME_ROM_SIZE]u8
-	bytes_read, read_err := os.read(file, buff[:])
-	if read_err != nil {
-		log.errorf("error while opening game ROM file: %v\n", read_err)
-		return false
-	}
+	defer delete(buff)
 
 	if !is_valid_game_rom(c, buff[:]) {
 		log.error("invalid or corrupted game rom file")
@@ -140,7 +117,7 @@ load_game_rom_from_disk :: proc(c: ^Cartridge) -> bool {
 	setup_mbc_from_cart_header(mbc, buff[:])
 
 	rom := get_rom(c.container)
-	load_game_rom_to_memory(rom, buff[:], bytes_read)
+	load_game_rom_to_memory(rom, buff[:], len(buff))
 
 	log.debug("loaded game rom to memory")
 

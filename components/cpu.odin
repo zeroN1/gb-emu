@@ -42,6 +42,7 @@ Cpu :: struct {
 	stop_read_next:     bool, // to read the following byte after stop; always 0x00; this is set on cycle stop is instructed
 	pending_ime:        bool,
 	halted:             bool, // skip step_cpu if halted
+	halt_bug:           bool, // HALT with IME=0 and pending interrupt: next fetch doesn't advance PC
 	imm16_bytes:        [2]u8,
 	container:          ^Sys.Container,
 }
@@ -136,19 +137,15 @@ execute :: proc(c: ^Cpu, opcode: u8) -> u32 {
 	z := opcode & 0x07
 
 	switch x {
-
 	case 0:
-		// block0 command
-		exe_block0_cmd(c, y, z)
+		return exe_block0_cmd(c, y, z)
 	case 1:
-		// block 1 command
-		exe_block1_cmd(c, y, z)
+		return exe_block1_cmd(c, y, z)
 	case 2:
-		// block 2 command
-		exe_block2_cmd(c, y, z)
+		return exe_block2_cmd(c, y, z)
 	case 3:
 		is_cb := opcode == 0xCB
-		exe_block3_cmd(c, y, z, is_cb)
+		return exe_block3_cmd(c, y, z, is_cb)
 	case:
 		panic("unknown block")
 	}
@@ -157,30 +154,46 @@ execute :: proc(c: ^Cpu, opcode: u8) -> u32 {
 }
 
 decode_imm16 :: proc(c: ^Cpu) {
-	if !c.imm16_b1_loaded {
-		LD_RR(c, 0) // y is ignored in these states
-	} else if !c.imm16_b2_loaded {
-		LD_RR(c, 0)
-	} else {
-		// both bytes read and cached; load
+	if c.imm16_b2_loaded {
+		// both bytes already cached (e.g. via direct LD_RR calls); finalize immediately
 		v := (u16(c.imm16_bytes[1]) << 8) | u16(c.imm16_bytes[0])
 		set_register16(c.r, c.r16, Register16(c.decoding_imm16_reg), v)
-		// reset
 		unset_decoding16_state(c)
+	} else {
+		LD_RR(c, 0) // reads lo (first call) or hi (second call)
+		if c.imm16_b2_loaded {
+			// hi byte just read — finalize in the same pending step (3 M-cycles total)
+			v := (u16(c.imm16_bytes[1]) << 8) | u16(c.imm16_bytes[0])
+			set_register16(c.r, c.r16, Register16(c.decoding_imm16_reg), v)
+			unset_decoding16_state(c)
+		}
 	}
 }
 
 decode_imm8 :: proc(c: ^Cpu) {
 	mmu := get_mmu(c.container)
-	next_byte := read_mmu(mmu, c.pc)
 	reg := Register8(c.decoding_imm8_reg)
-	if reg != Register8.hl {
-		set_register8(c.r, Register8(c.decoding_imm8_reg), next_byte)
-	} else {
-		addr := get_register16(c.r, c.r16, Register16.hl)
-		write_mmu(mmu, addr, next_byte)
+	if reg == Register8.hl {
+		// LD (HL),n is 3 M-cycles: fetch | read_n | write_(HL)
+		// First pending call: read immediate byte and cache it
+		// Second pending call: write cached byte to memory at HL
+		if !c.imm16_b1_loaded {
+			c.imm16_bytes[0] = read_mmu(mmu, c.pc)
+			c.imm16_b1_loaded = true
+			c.pc += 1
+			return // stay in IMM_8 pending for write cycle
+		} else {
+			addr := get_register16(c.r, c.r16, Register16.hl)
+			write_mmu(mmu, addr, c.imm16_bytes[0])
+			c.pending = PendingOp.None
+			c.decoding_imm8_reg = 0
+			c.imm16_b1_loaded = false
+			c.imm16_bytes = {0, 0}
+			return
+		}
 	}
-
+	next_byte := read_mmu(mmu, c.pc)
+	set_register8(c.r, Register8(c.decoding_imm8_reg), next_byte)
 	c.pending = PendingOp.None
 	c.decoding_imm8_reg = 0
 	c.pc += 1
@@ -205,6 +218,7 @@ decode_ld_sp :: proc(c: ^Cpu) {
 // after each execution block, track total
 // cycles and return at the end
 step_cpu :: proc(c: ^Cpu) -> u32 {
+	ticker := get_ticker(c.container)
 
 	// 1. check halt state
 	if c.halted {
@@ -214,97 +228,80 @@ step_cpu :: proc(c: ^Cpu) -> u32 {
 		}
 
 		if c.halted {
+			advance_ticker(ticker, Sys.C_1M)
+			sync_comp_cycles(ticker, .Timer)
+			sync_comp_cycles(ticker, .Ppu)
+			sync_comp_cycles(ticker, .Apu)
+			sync_comp_cycles(ticker, .SerialTransfer)
 			return Sys.C_1M // 4 T-Cycles consumed at halt
 		}
 	}
 
-	ticker := get_ticker(c.container)
 	signal := get_signalbus(c.container)
 	mmu := get_mmu(c.container)
 
 	// 2. check pending ops
+	did_pending := false
 	switch c.pending {
 	case .None:
 		break
 	case .LD_RR:
 		decode_imm16(c)
-		advance_ticker(ticker, Sys.C_1M)
-		return Sys.C_1M
-
+		did_pending = true
 	case .LD_SP:
 		decode_ld_sp(c)
-		advance_ticker(ticker, Sys.C_1M)
-		return Sys.C_1M
-
+		did_pending = true
 	case .IMM_8:
 		decode_imm8(c)
-		advance_ticker(ticker, Sys.C_1M)
-		return Sys.C_1M
-
+		did_pending = true
 	case .RET_COND:
 		RET_COND(c, c.decoding_imm16_reg)
-		advance_ticker(ticker, Sys.C_1M)
-		return Sys.C_1M
-
+		did_pending = true
 	case .POP:
 		POP(c, c.decoding_imm16_reg)
-		advance_ticker(ticker, Sys.C_1M)
-		return Sys.C_1M
-
+		did_pending = true
 	case .PUSH:
 		PUSH(c, c.decoding_imm16_reg)
-		advance_ticker(ticker, Sys.C_1M)
-		return Sys.C_1M
-
+		did_pending = true
 	case .CALL_UNCOND:
 		CALL_UNCOND(c, c.decoding_imm16_reg)
-		advance_ticker(ticker, Sys.C_1M)
-		return Sys.C_1M
-
+		did_pending = true
 	case .CALL_COND:
 		CALL_COND(c, c.decoding_imm16_reg)
-		advance_ticker(ticker, Sys.C_1M)
-		return Sys.C_1M
-
+		did_pending = true
 	case .IMM_ALU:
 		IMM_ALU(c, c.decoding_imm8_reg)
-		advance_ticker(ticker, Sys.C_1M)
-		return Sys.C_1M
-
+		did_pending = true
 	case .JP_UNCOND:
 		JP_UNCOND_CB(c)
-		advance_ticker(ticker, Sys.C_1M)
-		return Sys.C_1M
-
+		did_pending = true
 	case .RET:
 		RET(c)
-		advance_ticker(ticker, Sys.C_1M)
-		return Sys.C_1M
-
+		did_pending = true
 	case .RETI:
 		RETI(c)
-		advance_ticker(ticker, Sys.C_1M)
-		return Sys.C_1M
+		did_pending = true
 	case .JP_COND:
 		JP_COND(c, c.decoding_imm16_reg)
-		advance_ticker(ticker, Sys.C_1M)
-		return Sys.C_1M
-
+		did_pending = true
 	case .LD_IMM16_A:
 		LD_IMM16_A(c, c.decoding_imm16_reg)
-		advance_ticker(ticker, Sys.C_1M)
-		return Sys.C_1M
-
+		did_pending = true
 	case .LD_A_IMM16:
 		LD_A_IMM16(c, c.decoding_imm16_reg)
-		advance_ticker(ticker, Sys.C_1M)
-		return Sys.C_1M
-
+		did_pending = true
 	case .RST:
 		RST(c, c.decoding_imm16_reg)
-		advance_ticker(ticker, Sys.C_1M)
-		return Sys.C_1M
+		did_pending = true
+	}
 
+	if did_pending {
+		advance_ticker(ticker, Sys.C_1M)
+		sync_comp_cycles(ticker, .Timer)
+		sync_comp_cycles(ticker, .Ppu)
+		sync_comp_cycles(ticker, .Apu)
+		sync_comp_cycles(ticker, .SerialTransfer)
+		return Sys.C_1M
 	}
 
 	// 3. handle stop
@@ -349,6 +346,10 @@ step_cpu :: proc(c: ^Cpu) -> u32 {
 					}
 
 					advance_ticker(ticker, Sys.C_1M * 5)
+					sync_comp_cycles(ticker, .Timer)
+					sync_comp_cycles(ticker, .Ppu)
+					sync_comp_cycles(ticker, .Apu)
+					sync_comp_cycles(ticker, .SerialTransfer)
 					return Sys.C_1M * 5
 				}
 			}
@@ -358,9 +359,17 @@ step_cpu :: proc(c: ^Cpu) -> u32 {
 	// 5. fetch and execute
 	total := u32(0)
 	opcode := read_mmu(mmu, c.pc)
-	c.pc += 1
+	if !c.halt_bug {
+		c.pc += 1
+	}
+	c.halt_bug = false
 	advance_ticker(ticker, Sys.C_1M)
 	total += Sys.C_1M
+
+	// Capture pending_ime state before execute so we can apply it correctly.
+	// EI sets pending_ime during execute(); we must NOT enable IME until the
+	// instruction AFTER EI completes (GB spec: EI effect is delayed by one instruction).
+	was_pending_ime := c.pending_ime
 
 	count := execute(c, opcode)
 	advance_ticker(ticker, count)
@@ -370,7 +379,10 @@ step_cpu :: proc(c: ^Cpu) -> u32 {
 	sync_comp_cycles(ticker, .Apu)
 	sync_comp_cycles(ticker, .SerialTransfer)
 
-	if c.pending_ime {
+	// Apply IME only if pending_ime was already set before this instruction ran
+	// (i.e., EI was executed in a previous step). If EI ran THIS step, was_pending_ime
+	// is false and we defer to the next step.
+	if was_pending_ime && c.pending_ime {
 		c.pending_ime = false
 		c.ime = true
 	}
@@ -378,38 +390,41 @@ step_cpu :: proc(c: ^Cpu) -> u32 {
 	return total
 }
 
-exe_block0_cmd :: proc(c: ^Cpu, y: u8, z: u8) {
+exe_block0_cmd :: proc(c: ^Cpu, y: u8, z: u8) -> u32 {
 	if z == 0 {
-		// nop and jumps
 		switch y {
 		case 0:
 			NOP(c)
+			return 0
 		case 1:
+			LD_SP(c) // LD (nn),SP — pending-driven; charge 1 extra M-cycle for initial step
+			return Sys.C_1M
+		case 2:
 			STOP(c)
+			return 0
 		case 3:
 			JR_UNCOND(c)
+			return Sys.C_1M * 2 // 3 M-cycles total: fetch + offset-read + branch
 		case 4 ..= 7:
-			JR_COND(c, y)
+			return JR_COND(c, y) // returns extra cycles based on taken/not-taken
 		case:
 			panic("unknown block 0 command")
 		}
 	} else if z == 1 {
-		// 16-bit load imm and add hl, rr
 		q := y & 1
 		if q == 0 {
-			// LD_RR
 			LD_RR(c, y)
+			return 0 // pending handles extra cycles
 		} else {
-			// ADD
 			ADD_HL(c, y)
+			return Sys.C_1M // 2 M-cycles total
 		}
 	} else if z == 2 {
-		// indirect 8-bit loads
+		// indirect 8-bit loads: 1 extra M-cycle for memory access
 		q := y & 1
 		p := y >> 1
 		mmu := get_mmu(c.container)
 		if q == 0 {
-			// STORE
 			reg := Register16.hl if p >= 2 else Register16(p)
 			addr := get_register16(c.r, c.r16, reg)
 			v := get_register8(c.r, Register8.a)
@@ -421,9 +436,7 @@ exe_block0_cmd :: proc(c: ^Cpu, y: u8, z: u8) {
 					DEC_RR(c, Register16.hl)
 				}
 			}
-
 		} else {
-			// LD
 			reg := Register16.hl if p >= 2 else Register16(p)
 			addr := get_register16(c.r, c.r16, reg)
 			v := read_mmu(mmu, addr)
@@ -436,8 +449,9 @@ exe_block0_cmd :: proc(c: ^Cpu, y: u8, z: u8) {
 				}
 			}
 		}
+		return Sys.C_1M
 	} else if z == 3 {
-		// INC/DEC rr
+		// INC/DEC rr: 2 M-cycles total
 		q := y & 1
 		reg := Register16(y >> 1)
 		if q == 0 {
@@ -445,21 +459,25 @@ exe_block0_cmd :: proc(c: ^Cpu, y: u8, z: u8) {
 		} else {
 			DEC_RR(c, reg)
 		}
+		return Sys.C_1M
 	} else if z == 4 {
+		// INC r: 1 M-cycle; INC (HL): 3 M-cycles
 		INCR(c, Register8(y))
+		return Sys.C_1M * 2 if y == 6 else 0
 	} else if z == 5 {
+		// DEC r: 1 M-cycle; DEC (HL): 3 M-cycles
 		DECR(c, Register8(y))
+		return Sys.C_1M * 2 if y == 6 else 0
 	} else if z == 6 {
-		// 8-bit imm read
 		c.pending = PendingOp.IMM_8
 		c.decoding_imm8_reg = y
+		return 0 // pending handles extra cycles
 	} else if z == 7 {
-		// rotate a and special instructions
 		switch SpecialCmds(y) {
 		case .rlca:
 			RLCA(c)
-		case .ld:
-			LD_SP(c)
+		case .rrca:
+			RRCA(c)
 		case .rla:
 			RLA(c)
 		case .rra:
@@ -472,26 +490,30 @@ exe_block0_cmd :: proc(c: ^Cpu, y: u8, z: u8) {
 			SCF(c)
 		case .ccf:
 			CCF(c)
-
 		}
+		return 0
 	}
+	return 0
 }
 
-exe_block1_cmd :: proc(c: ^Cpu, y: u8, z: u8) {
-
+exe_block1_cmd :: proc(c: ^Cpu, y: u8, z: u8) -> u32 {
 	if (y == u8(Register8.hl) && z == y) {
-		// halt
 		HALT(c)
-	} else {
-		dest := Register8(y)
-		src := Register8(z)
-
-		LD(c, dest, src)
+		return 0
 	}
 
+	dest := Register8(y)
+	src := Register8(z)
+	LD(c, dest, src)
+
+	// LD r, (HL) or LD (HL), r: 1 extra M-cycle for memory access
+	if z == 6 || y == 6 {
+		return Sys.C_1M
+	}
+	return 0
 }
 
-exe_block2_cmd :: proc(c: ^Cpu, y: u8, z: u8) {
+exe_block2_cmd :: proc(c: ^Cpu, y: u8, z: u8) -> u32 {
 	src := Register8(z)
 	switch y {
 	case 0:
@@ -513,102 +535,133 @@ exe_block2_cmd :: proc(c: ^Cpu, y: u8, z: u8) {
 	case:
 		panic(fmt.tprintf("unknown block2 instruction: y = %d, z = %d", y, z))
 	}
+	// ALU with (HL): 1 extra M-cycle for memory read
+	return Sys.C_1M if z == 6 else 0
 }
 
-exe_block3_cmd :: proc(c: ^Cpu, y: u8, z: u8, is_cb: bool = false) {
+exe_block3_cmd :: proc(c: ^Cpu, y: u8, z: u8, is_cb: bool = false) -> u32 {
 	if is_cb {
-		exe_cb_cmd(c)
-		return
+		cb_extra := exe_cb_cmd(c)
+		return Sys.C_1M + cb_extra // sub-opcode fetch + (HL) memory access if applicable
 	}
 	switch z {
 	case 0:
 		switch y {
 		case 0 ..= 3:
 			RET_COND(c, y)
+			// +1 M-cycle for condition check; taken uses 3 pending steps for 5 total
+			return Sys.C_1M
 		case 4:
 			LDH(c, y)
+			return Sys.C_1M * 2 // 3 M-cycles: fetch + read_n + write
 		case 5:
 			ADD_SP(c, y)
+			return Sys.C_1M * 3 // 4 M-cycles: fetch + read + 2 internal
 		case 6:
 			LDH_A(c, y)
+			return Sys.C_1M * 2 // 3 M-cycles: fetch + read_n + read_mem
 		case 7:
 			LD_HL(c, y)
+			return Sys.C_1M * 2 // 3 M-cycles: fetch + read + compute
 		}
+		return 0
 
 	case 1:
 		q := y & 1
 		p := y >> 1
 		if q == 0 {
 			POP(c, y)
+			return 0 // POP: 3 M-cycles via pending (fetch+0, lo, hi+finalize)
 		} else {
 			switch p {
 			case 0:
 				RET(c)
+				return Sys.C_1M * 2 // 4 M-cycles: fetch + 2 here + 1 pending
 			case 1:
 				RETI(c)
+				return Sys.C_1M * 2 // 4 M-cycles: same as RET
 			case 2:
 				JP_HL(c)
+				return 0 // 1 M-cycle total
 			case 3:
 				LD_SP_HL(c, y)
+				return Sys.C_1M // 2 M-cycles total
 			}
 		}
+		return 0
 
 	case 2:
 		switch y {
 		case 0 ..= 3:
 			JP_COND(c, y)
+			if c.pending != .JP_COND {
+				return Sys.C_1M * 2 // not taken: 3 M-cycles
+			}
+			return 0 // taken: pending handles remaining 3 M-cycles (total 4)
 		case 4:
 			LD_C_A(c, y)
+			return Sys.C_1M // 2 M-cycles: fetch + write
 		case 5:
 			LD_IMM16_A(c, y)
+			return Sys.C_1M // 4 M-cycles: fetch + 1 here + 2 pending
 		case 6:
 			LD_A_C(c, y)
+			return Sys.C_1M // 2 M-cycles: fetch + read
 		case 7:
 			LD_A_IMM16(c, y)
+			return Sys.C_1M // 4 M-cycles: fetch + 1 here + 2 pending
 		}
+		return 0
 
 	case 3:
 		switch y {
 		case 0:
 			JP_UNCOND_CB(c)
-
 		case 6:
 			DI(c)
 		case 7:
 			EI(c)
-
 		}
+		return 0 // pending-driven or 1 M-cycle (DI/EI/JP)
 
 	case 4:
 		switch y {
 		case 0 ..= 3:
 			CALL_COND(c, y)
+			// +2 M-cycles: taken (6 total) or not-taken (3 total) both need same adjustment
+			return Sys.C_1M * 2
 		}
+		return 0
 
 	case 5:
 		q := y & 1
 		p := y >> 1
-
 		if q == 0 {
 			PUSH(c, y)
+			return Sys.C_1M * 2 // 4 M-cycles: fetch + 2 here + 1 pending
 		} else {
 			if p == 0 {
 				CALL_UNCOND(c, y)
+				return Sys.C_1M * 3 // 6 M-cycles: fetch + 3 here + 2 pending
 			}
 		}
+		return 0
 
 	case 6:
 		IMM_ALU(c, y)
+		return 0 // pending-driven
 
 	case 7:
 		RST(c, y)
+		return 0 // 4 M-cycles via pending
 
 	case:
 		panic("unknown block3 cmd")
 	}
+	return 0
 }
 
-exe_cb_cmd :: proc(c: ^Cpu) {
+exe_cb_cmd :: proc(c: ^Cpu) -> u32 {
 	mmu := get_mmu(c.container)
 	sub_op := read_mmu(mmu, c.pc)
 	c.pc += 1
@@ -640,11 +693,15 @@ exe_cb_cmd :: proc(c: ^Cpu) {
 		}
 	case 1:
 		CB_BIT(c, y, z)
+		// BIT (HL): 1 extra M-cycle (read only, no write-back)
+		return Sys.C_1M if z == 6 else 0
 	case 2:
 		CB_RES(c, y, z)
 	case 3:
 		CB_SET(c, y, z)
 	}
+	// rotate/shift/swap/res/set on (HL): 2 extra M-cycles (read + write)
+	return Sys.C_1M * 2 if z == 6 else 0
 }
 
 inc_pc :: proc(c: ^Cpu) {

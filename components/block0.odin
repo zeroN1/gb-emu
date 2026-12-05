@@ -1,10 +1,11 @@
 package components
 
 import "core:math/bits"
+import Sys "../system"
 
 SpecialCmds :: enum u8 {
 	rlca = 0,
-	ld,
+	rrca,
 	rla,
 	rra,
 	daa,
@@ -50,33 +51,32 @@ unset_decoding16_state :: proc(c: ^Cpu) {
 		- Note: takes 4 T-Cycles (1 M-cycle); consider later to timing delays
 */
 NOP :: proc(c: ^Cpu) {
-	inc_pc(c)
+	// step_cpu's fetch already advanced PC past this 1-byte instruction
 }
 
 /*
-	Increments an 8-bit register and update flags
+	Increments an 8-bit register (or memory at HL) and updates flags
 */
 INCR :: proc(c: ^Cpu, reg: Register8) {
-	old := get_register8(c.r, reg)
-	old_c := true if is_flag_set(c, FlagBit.Carry) else false
+	mmu := get_mmu(c.container)
+	old := get_register8_or_hl(c, mmu, reg)
+	old_c := is_flag_set(c, FlagBit.Carry)
 	half_carry := (old & 0x0F) == 0x0F
-
-	set_register8(c.r, reg, old + 1)
-	new_v := get_register8(c.r, reg)
-
+	new_v := old + 1
+	set_register8_or_hl(c, mmu, reg, new_v)
 	update_flags(c, new_v == 0, false, half_carry, old_c)
 }
 
 /*
-	Decrements an 8-bit register and update flags
+	Decrements an 8-bit register (or memory at HL) and updates flags
 */
 DECR :: proc(c: ^Cpu, reg: Register8) {
-	old := get_register8(c.r, reg)
+	mmu := get_mmu(c.container)
+	old := get_register8_or_hl(c, mmu, reg)
 	new_v := old - 1
-	old_c := true if is_flag_set(c, FlagBit.Carry) else false
-	half_borrow := ((old & 0x0F) == 0x00)
-
-	set_register8(c.r, reg, new_v)
+	old_c := is_flag_set(c, FlagBit.Carry)
+	half_borrow := (old & 0x0F) == 0x00
+	set_register8_or_hl(c, mmu, reg, new_v)
 	update_flags(c, new_v == 0, true, half_borrow, old_c)
 }
 
@@ -108,9 +108,10 @@ STOP :: proc(c: ^Cpu) {
 }
 
 /*
-	Conditional relative jump of PC
+	Conditional relative jump of PC.
+	Returns extra T-cycles beyond the fetch: 8 (taken) or 4 (not taken).
 */
-JR_COND :: proc(c: ^Cpu, y: u8) {
+JR_COND :: proc(c: ^Cpu, y: u8) -> u32 {
 	cond := check_jump_condition(c, y)
 	mmu := get_mmu(c.container)
 	next_byte := read_mmu(mmu, c.pc)
@@ -118,7 +119,9 @@ JR_COND :: proc(c: ^Cpu, y: u8) {
 	if cond {
 		signed := i8(next_byte)
 		c.pc = u16(i16(c.pc) + i16(signed))
+		return Sys.C_1M * 2 // taken: 3 M-cycles total
 	}
+	return Sys.C_1M // not taken: 2 M-cycles total
 }
 
 /*
@@ -170,7 +173,7 @@ ADD_HL :: proc(c: ^Cpu, y: u8) {
 	update_flags(c, z, false, half_carry, did_overflow)
 }
 
-/* 
+/*
 	Rotate A left
 */
 RLCA :: proc(c: ^Cpu) {
@@ -179,6 +182,17 @@ RLCA :: proc(c: ^Cpu) {
 	v = (v << 1) | (b7 >> 7)
 	set_register8(c.r, Register8.a, v)
 	update_flags(c, false, false, false, b7 != 0)
+}
+
+/*
+	Rotate A right circular (bit 0 → carry and bit 7)
+*/
+RRCA :: proc(c: ^Cpu) {
+	v := get_register8(c.r, Register8.a)
+	b0 := v & 0x01
+	v = (v >> 1) | (b0 << 7)
+	set_register8(c.r, Register8.a, v)
+	update_flags(c, false, false, false, b0 != 0)
 }
 
 RLA :: proc(c: ^Cpu) {
@@ -204,29 +218,26 @@ DAA :: proc(c: ^Cpu) {
 	h := u8(0) if !is_flag_set(c, FlagBit.HalfCarry) else 1
 	carry := u8(0) if !is_flag_set(c, FlagBit.Carry) else 1
 	v := get_register8(c.r, Register8.a)
-	lower_nib := (v & 0x0F)
 	new_v := v
 	did_carry := false
 
 	if n == 0 {
-		// add
-		if h == 1 || lower_nib > 9 {
-			new_v = v + 0x06
-		}
-
+		// add: high correction first (Pan Docs order), then low on updated value
 		if carry == 1 || v > 0x99 {
-			new_v = new_v + 0x60
+			new_v += 0x60
 			did_carry = true
+		}
+		if h == 1 || (new_v & 0x0F) > 9 {
+			new_v += 0x06
 		}
 	} else {
-		// sub
-		if h == 1 {
-			new_v = v - 0x06
-		}
-
+		// sub: only adjust when flag was set
 		if carry == 1 {
-			new_v = new_v - 0x60
+			new_v -= 0x60
 			did_carry = true
+		}
+		if h == 1 {
+			new_v -= 0x06
 		}
 	}
 

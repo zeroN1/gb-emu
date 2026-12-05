@@ -29,6 +29,7 @@ GB :: struct {
 	rom:       ^Comp.Rom,
 	ga:        ^Ad.GraphicsAdapter,
 	sa:        ^Ad.SoundAdapter,
+	ja:        ^Ad.JoypadAdapter,
 	container: ^system.Container,
 }
 
@@ -56,6 +57,7 @@ init_gb :: proc() -> ^GB {
 	g.rom = Comp.init_rom(container)
 	g.ga = Ad.init_graphics_adapter(g.ppu)
 	g.sa = Ad.init_sound_adapter(g.apu)
+	g.ja = Ad.init_joypad_adapter(g.jpad)
 
 	g.container = container
 
@@ -82,6 +84,7 @@ deinit_gb :: proc(g: ^GB) {
 	Comp.deinit_rom(g.rom)
 	Ad.deinit_graphics_adapter(g.ga)
 	Ad.deinit_sound_adapter(g.sa)
+	Ad.deinit_joypad_adapter(g.ja)
 }
 
 step_gb :: proc(g: ^GB) -> (u32, Maybe(GbStepError)) {

@@ -172,6 +172,7 @@ test_ppu_oam_to_pixel_transfer_at_80 :: proc(t: ^T.T) {
 	cont, ppu, signal := setup_ppu_test(t)
 	defer teardown_ppu_test(cont, ppu, signal)
 
+	ppu.r.lcdc = 0x80 // LCD on
 	ppu.mode = .OamSearch
 	Comp.step_ppu(ppu, 80)
 	T.expect_value(t, ppu.mode, Comp.RenderMode.PixelTransfer)
@@ -185,6 +186,7 @@ test_ppu_pixel_transfer_to_hblank_at_252 :: proc(t: ^T.T) {
 	cont, ppu, signal := setup_ppu_test(t)
 	defer teardown_ppu_test(cont, ppu, signal)
 
+	ppu.r.lcdc = 0x80 // LCD on
 	ppu.mode = .OamSearch
 	Comp.step_ppu(ppu, 252)
 	T.expect_value(t, ppu.mode, Comp.RenderMode.HBlank)
@@ -197,6 +199,7 @@ test_ppu_hblank_increments_ly_at_456 :: proc(t: ^T.T) {
 	cont, ppu, signal := setup_ppu_test(t)
 	defer teardown_ppu_test(cont, ppu, signal)
 
+	ppu.r.lcdc = 0x80 // LCD on
 	ppu.mode = .OamSearch
 	Comp.step_ppu(ppu, 456)
 	T.expect_value(t, ppu.r.ly, u8(1))
@@ -209,6 +212,7 @@ test_ppu_vblank_entered_at_ly_144 :: proc(t: ^T.T) {
 	cont, ppu, signal := setup_ppu_test(t)
 	defer teardown_ppu_test(cont, ppu, signal)
 
+	ppu.r.lcdc = 0x80 // LCD on
 	ppu.r.ly = 143
 	ppu.mode = .OamSearch
 	Comp.step_ppu(ppu, 456)
@@ -224,6 +228,7 @@ test_ppu_ly_resets_after_153 :: proc(t: ^T.T) {
 	cont, ppu, signal := setup_ppu_test(t)
 	defer teardown_ppu_test(cont, ppu, signal)
 
+	ppu.r.lcdc = 0x80 // LCD on
 	ppu.r.ly = 153
 	ppu.mode = .VBlank
 	ppu.wl_count = 10
@@ -242,6 +247,7 @@ test_ppu_lyc_coincidence_bit_set :: proc(t: ^T.T) {
 	cont, ppu, signal := setup_ppu_test(t)
 	defer teardown_ppu_test(cont, ppu, signal)
 
+	ppu.r.lcdc = 0x80 // LCD on
 	ppu.r.lyc = 1
 	ppu.mode = .OamSearch
 	Comp.step_ppu(ppu, 456)
@@ -255,6 +261,7 @@ test_ppu_lyc_coincidence_bit_cleared :: proc(t: ^T.T) {
 	cont, ppu, signal := setup_ppu_test(t)
 	defer teardown_ppu_test(cont, ppu, signal)
 
+	ppu.r.lcdc = 0x80 // LCD on
 	ppu.r.lyc = 5
 	ppu.r.stat = 0x04 // coincidence bit pre-set
 	ppu.mode = .OamSearch
@@ -268,6 +275,7 @@ test_ppu_lyc_stat_interrupt_fires :: proc(t: ^T.T) {
 	cont, ppu, signal := setup_ppu_test(t)
 	defer teardown_ppu_test(cont, ppu, signal)
 
+	ppu.r.lcdc = 0x80 // LCD on
 	ppu.r.lyc = 1
 	ppu.r.stat = 0x40 // enable LYC=LY STAT interrupt
 	ppu.mode = .OamSearch
@@ -296,7 +304,7 @@ test_ppu_stat_hblank_interrupt :: proc(t: ^T.T) {
 	cont, ppu, signal := setup_ppu_test(t)
 	defer teardown_ppu_test(cont, ppu, signal)
 
-	ppu.r.lcdc = 0x00 // lcd off so scanline_render is a no-op
+	ppu.r.lcdc = 0x80 // LCD on, BG off (bit 0=0) so scanline_render fills white
 	ppu.r.stat = 0x08 // HBlank STAT interrupt enable
 	ppu.mode = .OamSearch
 	Comp.step_ppu(ppu, 252)
@@ -310,6 +318,7 @@ test_ppu_stat_vblank_interrupt :: proc(t: ^T.T) {
 	cont, ppu, signal := setup_ppu_test(t)
 	defer teardown_ppu_test(cont, ppu, signal)
 
+	ppu.r.lcdc = 0x80 // LCD on
 	ppu.r.ly = 143
 	ppu.r.stat = 0x10 // VBlank STAT interrupt enable
 	ppu.mode = .OamSearch
@@ -323,6 +332,7 @@ test_ppu_stat_oam_interrupt :: proc(t: ^T.T) {
 	cont, ppu, signal := setup_ppu_test(t)
 	defer teardown_ppu_test(cont, ppu, signal)
 
+	ppu.r.lcdc = 0x80 // LCD on
 	ppu.r.ly = 153
 	ppu.r.stat = 0x20 // OAM STAT interrupt enable
 	ppu.mode = .VBlank

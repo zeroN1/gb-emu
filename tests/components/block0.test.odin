@@ -50,13 +50,12 @@ test_blk0_nop :: proc(t: ^T.T) {
 
 	flags: Comp.Flags
 
-	// simple case 1
+	// simple case 1: NOP is a no-op; step_cpu's fetch advances PC, not NOP itself
 	T.expect(t, Comp.get_pc(c) == 0, "expected pc to 0 after init")
 	Comp.NOP(c)
-	T.expect(t, Comp.get_pc(c) == 1, "expected pc to be 1")
-	Comp.set_pc(c, u16(0x0000))
+	T.expect(t, Comp.get_pc(c) == 0, "expected pc unchanged by NOP")
 
-	// simple case 2
+	// simple case 2: registers and flags preserved
 	Comp.set_pc(c, u16(0x0100))
 	Comp.set_register8(c.r, Comp.Register8.a, u8(0x12))
 	Comp.set_register16(c.r, c.r16, Comp.Register16.bc, u16(0x3456))
@@ -65,7 +64,7 @@ test_blk0_nop :: proc(t: ^T.T) {
 	Comp.NOP(c)
 
 	Comp.get_flags(c, &flags)
-	T.expect(t, c.pc == u16(0x0101), "expected pc to be 0x101")
+	T.expect(t, c.pc == u16(0x0100), "expected pc unchanged by NOP")
 	T.expect(
 		t,
 		Comp.get_register8(c.r, Comp.Register8.a) == u8(0x12),
@@ -94,19 +93,18 @@ test_blk0_nop :: proc(t: ^T.T) {
 	Comp.NOP(c)
 
 	Comp.get_flags(c, &flags)
-	T.expect(t, Comp.get_pc(c) == u16(0x8001), "expected pc to be 0x8001")
+	T.expect(t, Comp.get_pc(c) == u16(0x8000), "expected pc unchanged by NOP")
 	check_flags(t, &flags, true, false, true, false)
 
 	reset_reg8_flags(c, Comp.Register8.a)
-	Comp.set_pc(c, u16(0x0000))
 
-	// overflow/wrap-around
+	// flags preserved at any PC
 	Comp.set_pc(c, u16(0xFFFF))
 	Comp.update_flags(c, false, false, false, false)
 	Comp.NOP(c)
 
 	Comp.get_flags(c, &flags)
-	T.expect(t, Comp.get_pc(c) == u16(0x0000), "expected pc to be 0x0000 after wrap around")
+	T.expect(t, Comp.get_pc(c) == u16(0xFFFF), "expected pc unchanged by NOP")
 	check_flags(t, &flags, false, false, false, false)
 
 	reset_reg8_flags(c, Comp.Register8.a)
@@ -564,9 +562,17 @@ test_blk0_ld_rr :: proc(t: ^T.T) {
 	defer teardown_blk0_test(cont, c, mmu, rom)
 	signal := Comp.init_signalbus(cont)
 	ticker := Comp.init_ticker(cont)
+	timer := Comp.init_timer(cont)
+	ppu := Comp.init_ppu(cont)
+	apu := Comp.init_apu(cont)
+	st := Comp.init_serialtransfer(cont)
 	defer {
 		Comp.deinit_signalbus(signal)
 		Comp.deinit_ticker(ticker)
+		Comp.deinit_timer(timer)
+		Comp.deinit_ppu(ppu)
+		Comp.deinit_apu(apu)
+		Comp.deinit_serialtransfer(st)
 	}
 
 	flags: Comp.Flags
@@ -1079,9 +1085,17 @@ test_blk0_ld_sp :: proc(t: ^T.T) {
 	defer teardown_blk0_test(cont, c, mmu, rom)
 	signal := Comp.init_signalbus(cont)
 	ticker := Comp.init_ticker(cont)
+	timer := Comp.init_timer(cont)
+	ppu := Comp.init_ppu(cont)
+	apu := Comp.init_apu(cont)
+	st := Comp.init_serialtransfer(cont)
 	defer {
 		Comp.deinit_signalbus(signal)
 		Comp.deinit_ticker(ticker)
+		Comp.deinit_timer(timer)
+		Comp.deinit_ppu(ppu)
+		Comp.deinit_apu(apu)
+		Comp.deinit_serialtransfer(st)
 	}
 
 	flags: Comp.Flags

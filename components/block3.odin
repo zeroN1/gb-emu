@@ -507,6 +507,7 @@ LD_A_IMM16 :: proc(c: ^Cpu, y: u8) {
 
 DI :: proc(c: ^Cpu) {
 	c.ime = false
+	c.pending_ime = false // cancel any pending EI (EI; DI must not enable interrupts)
 }
 
 EI :: proc(c: ^Cpu) {

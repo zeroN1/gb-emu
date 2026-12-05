@@ -108,7 +108,16 @@ write_ppu :: proc(p: ^Ppu, addr: u16, v: u8) {
 	case 0xFE_00 ..= 0xFE_9F:
 		p.oam[addr - 0xFE_00] = v
 	case 0xFF_40:
+		was_on := (p.r.lcdc & 0x80) != 0
 		p.r.lcdc = v
+		is_on := (v & 0x80) != 0
+		if was_on && !is_on {
+			// LCD just turned off: freeze state per hardware spec
+			p.r.ly = 0
+			p.dot = 0
+			p.mode = .HBlank
+			p.r.stat = (p.r.stat & 0xFC) | u8(p.mode)
+		}
 	case 0xFF_41:
 		p.r.stat = (p.r.stat & 0x07) | (v & 0xF8)
 	case 0xFF_42:
@@ -135,6 +144,10 @@ write_ppu :: proc(p: ^Ppu, addr: u16, v: u8) {
 }
 
 step_ppu :: proc(p: ^Ppu, delta_t: u32) {
+	// LCD off: PPU is halted, no updates
+	if (p.r.lcdc & 0x80) == 0 {
+		return
+	}
 	count := delta_t
 	rem := u32(0)
 	signal := get_signalbus(p.container)
