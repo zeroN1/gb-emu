@@ -24,6 +24,18 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Download Blargg test ROMs
+        run: |
+          mkdir -p tests/blargs/roms/cpu_instrs/individual tests/blargs/roms/instr_timing
+          curl -sL https://github.com/retrio/gb-test-roms/archive/refs/heads/master.zip -o blargg.zip
+          unzip -q blargg.zip
+          cp gb-test-roms-master/cpu_instrs/individual/*.gb tests/blargs/roms/cpu_instrs/individual/
+          cp gb-test-roms-master/instr_timing/instr_timing.gb tests/blargs/roms/instr_timing/
+          rm -rf blargg.zip gb-test-roms-master
+
+      - name: Run tests
+        run: odin test tests/ -all-packages
+
       - name: Build
         run: odin build . -o:speed -out:gb-emu-linux_x64
 
