@@ -12,9 +12,9 @@ ALPHA :: 0.999958
 
 DUTY_TABLE := [4][8]u8 {
 	{0, 0, 0, 0, 0, 0, 0, 1}, // 12.5%
-	{1, 0, 0, 0, 0, 0, 0, 1}, // 25%
-	{1, 0, 0, 0, 0, 1, 1, 1}, // 50%
-	{0, 1, 1, 1, 1, 1, 1, 0}, // 75%
+	{0, 0, 0, 0, 0, 0, 1, 1}, // 25%
+	{0, 0, 0, 0, 1, 1, 1, 1}, // 50%
+	{1, 1, 1, 1, 1, 1, 0, 0}, // 75%
 }
 
 // Audio Buffer Infrastructure
@@ -82,7 +82,7 @@ Channel4 :: struct {
 	clock_shift:  u8,
 	width_mode:   bool,
 	divisor_code: u8,
-	timer:        u16,
+	timer:        u32,
 }
 
 Apu :: struct {
@@ -151,6 +151,9 @@ reset_apu :: proc(a: ^Apu) {
 	a.ch1.sweep = {}
 	a.ch3.sample_index = 0
 
+	a.frame_seq_step = 0
+	a.frame_seq_timer = 0
+
 	for i in 0 ..< len(a.regs) {
 		a.regs[i] = 0x00
 	}
@@ -158,7 +161,16 @@ reset_apu :: proc(a: ^Apu) {
 
 read_apu :: proc(a: ^Apu, addr: u16) -> u8 {
 	switch addr {
-	case 0xFF_10 ..= 0xFF_26:
+	case 0xFF_26:
+		// NR52: dynamically build channel status bits
+		status := u8(0x70) // bits 4-6 always read as 1
+		if a.enabled do status |= 0x80
+		if a.ch1.enabled do status |= 0x01
+		if a.ch2.enabled do status |= 0x02
+		if a.ch3.enabled do status |= 0x04
+		if a.ch4.enabled do status |= 0x08
+		return status
+	case 0xFF_10 ..= 0xFF_25:
 		return a.regs[addr - 0xFF_10]
 	case 0xFF_30 ..= 0xFF_3F:
 		if a.ch3.enabled {
@@ -344,7 +356,8 @@ write_apu :: proc(a: ^Apu, addr: u16, v: u8) {
 }
 
 restart_ch1 :: proc(a: ^Apu) {
-	a.ch1.enabled = true
+	dac_on := (a.regs[0x02] & 0xF8) != 0 // NR12 upper 5 bits
+	a.ch1.enabled = dac_on
 	if a.ch1.length.counter == 0 do a.ch1.length.counter = 64
 	a.ch1.timer = u16(2048 - a.ch1.frequency) * 4
 	a.ch1.envelope.volume = a.ch1.envelope.starting_vol
@@ -360,7 +373,8 @@ restart_ch1 :: proc(a: ^Apu) {
 }
 
 restart_ch2 :: proc(a: ^Apu) {
-	a.ch2.enabled = true
+	dac_on := (a.regs[0x07] & 0xF8) != 0 // NR22 upper 5 bits
+	a.ch2.enabled = dac_on
 	if a.ch2.length.counter == 0 do a.ch2.length.counter = 64
 	a.ch2.timer = u16(2048 - a.ch2.frequency) * 4
 	a.ch2.envelope.volume = a.ch2.envelope.starting_vol
@@ -368,15 +382,19 @@ restart_ch2 :: proc(a: ^Apu) {
 }
 
 restart_ch3 :: proc(a: ^Apu) {
-	a.ch3.enabled = true
+	dac_on := (a.regs[0x0A] & 0x80) != 0 // NR30 bit 7
+	a.ch3.enabled = dac_on
 	if a.ch3.length.counter == 0 do a.ch3.length.counter = 256
 	a.ch3.timer = u16(2048 - a.ch3.frequency) * 2
 	a.ch3.sample_index = 0
 }
 
 restart_ch4 :: proc(a: ^Apu) {
-	a.ch4.enabled = true
+	dac_on := (a.regs[0x11] & 0xF8) != 0 // NR42 upper 5 bits
+	a.ch4.enabled = dac_on
 	if a.ch4.length.counter == 0 do a.ch4.length.counter = 64
+	divisors := [8]u32{8, 16, 32, 48, 64, 80, 96, 112}
+	a.ch4.timer = divisors[a.ch4.divisor_code] << a.ch4.clock_shift
 	a.ch4.lfsr = 0x7FFF
 	a.ch4.envelope.volume = a.ch4.envelope.starting_vol
 	a.ch4.envelope.timer = a.ch4.envelope.period if a.ch4.envelope.period > 0 else 8
@@ -402,7 +420,7 @@ step_apu :: proc(a: ^Apu, cycles: u32) {
 	step_noise_ch4(a, cycles)
 
 	a.frame_seq_timer += cycles
-	if a.frame_seq_timer >= 8192 {
+	for a.frame_seq_timer >= 8192 {
 		a.frame_seq_timer -= 8192
 		clock_frame_sequencer(a)
 	}
@@ -490,10 +508,10 @@ step_noise_ch4 :: proc(a: ^Apu, delta_t: u32) {
 	period := divisors[a.ch4.divisor_code] << a.ch4.clock_shift
 	if period == 0 do return
 
-	if a.ch4.timer == 0 do a.ch4.timer = u16(period)
+	if a.ch4.timer == 0 do a.ch4.timer = period
 
 	ticks := delta_t
-	timer := u32(a.ch4.timer)
+	timer := a.ch4.timer
 
 	for ticks >= timer {
 		ticks -= timer
@@ -507,7 +525,7 @@ step_noise_ch4 :: proc(a: ^Apu, delta_t: u32) {
 	}
 	timer -= ticks
 
-	a.ch4.timer = u16(timer)
+	a.ch4.timer = timer
 }
 
 clock_frame_sequencer :: proc(a: ^Apu) {
@@ -669,8 +687,8 @@ stereo_panning_hpf :: proc(a: ^Apu, a_outs: ^[4]f32) -> (f32, f32) {
 		if (panning & (1 << u8(i))) != 0 do right += a_outs[i]
 	}
 
-	left_mixed := left * ((f32(vol_left) + 1.0) / 8.0)
-	right_mixed := right * ((f32(vol_right) + 1.0) / 8.0)
+	left_mixed := (left / 4.0) * ((f32(vol_left) + 1.0) / 8.0)
+	right_mixed := (right / 4.0) * ((f32(vol_right) + 1.0) / 8.0)
 
 	if !a.enabled {
 		a.capacitor_l = 0

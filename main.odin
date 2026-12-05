@@ -13,10 +13,17 @@ CliOpts :: struct {
 }
 
 main :: proc() {
+	context.logger = log.create_console_logger()
+	defer log.destroy_console_logger(context.logger)
+
 	fmt.println("Starting GB DMG Emulator")
 	fmt.println("------------------------\n")
 	opts: CliOpts
 	flags.parse_or_exit(&opts, os.args)
+
+	// init window first so OpenGL context exists for texture creation
+	rl.InitWindow(480, 432, "GB Emu")
+	defer rl.CloseWindow()
 
 	// init gb and rl
 	gb := init_gb()
@@ -35,15 +42,10 @@ main :: proc() {
 		os.exit(1)
 	}
 
-	// roms loaded properly
-	// now setup window
-	rl.InitWindow(480, 432, "GB Emu")
-	defer rl.CloseWindow()
-
 	rl.InitAudioDevice()
 	defer rl.CloseAudioDevice()
 
-	rl.SetAudioStreamBufferSizeDefault(4096)
+	rl.SetAudioStreamBufferSizeDefault(2048)
 	stream := rl.LoadAudioStream(44_100, 32, 2)
 	defer rl.UnloadAudioStream(stream)
 
@@ -75,18 +77,10 @@ main :: proc() {
 
 		rl.BeginDrawing()
 		rl.ClearBackground(rl.BLACK)
-		_, err := Ad.present_frame(gb.ga)
-		if err != nil {
-			log.errorf("error while rendering: %v", err)
-			break
-		}
+		Ad.present_frame(gb.ga)
 		rl.EndDrawing()
 
-		_, s_err := Ad.update_stream(gb.sa)
-		if s_err != nil {
-			log.errorf("error playing audio: %v", s_err)
-			break
-		}
+		Ad.update_stream(gb.sa)
 
 		Ad.check_key_interaction(gb.ja)
 	}

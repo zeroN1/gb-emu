@@ -96,6 +96,7 @@ init_ticker :: proc(cont: ^Sys.Container) -> ^Ticker {
 }
 
 deinit_ticker :: proc(t: ^Ticker) {
+	delete(t.comp_last_t)
 	free(t)
 }
 

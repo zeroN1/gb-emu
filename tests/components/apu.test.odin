@@ -30,7 +30,7 @@ master_power_off :: proc(t: ^T.T) {
 
 	T.expect(t, apu == cont.apu, "expected apu and container.apu references to be same")
 	Comp.write_apu(apu, u16(0xFF_26), u8(0x00))
-	T.expect(t, Comp.read_apu(apu, u16(0xFF_26)) == u8(0x00), "expected NR52 value to be 0x00")
+	T.expect(t, Comp.read_apu(apu, u16(0xFF_26)) == u8(0x70), "expected NR52 value to be 0x70 (APU off, bits 4-6 always set)")
 
 	// perform some random write to registers and wave ram
 	// register writes should have no effect; wave ram write and read should work
@@ -67,7 +67,7 @@ master_power_controls_reset :: proc(t: ^T.T) {
 
 	// enable APU
 	Comp.write_apu(apu, u16(0xFF_26), u8(0x80))
-	T.expect(t, Comp.read_apu(apu, u16(0xFF_26)) == u8(0x80), "expected NR52 value to be 0x80")
+	T.expect(t, Comp.read_apu(apu, u16(0xFF_26)) == u8(0xF0), "expected NR52 value to be 0xF0 (APU on, no channels active, bits 4-6 set)")
 	T.expect(t, apu.enabled == true, "expected the APU to be enabled after NR52 write")
 
 	// set master volume to full NR50

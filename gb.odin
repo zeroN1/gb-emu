@@ -88,33 +88,8 @@ deinit_gb :: proc(g: ^GB) {
 }
 
 step_gb :: proc(g: ^GB) -> (u32, Maybe(GbStepError)) {
-	// calls the step function for each component like CPU, MMU, APU, PPU, etc.,.
-	// the order of execution is crucial and specific to GB
-	// track the M-cycles of each step for SerialTransfer and Timer interfaces
-	// that depend on M-cycle based counters
-	// ideally, return an Error Union or nil from this outermost/master step proc
-	// to decide on whether to stop the emulation loop or continue
-
-	// 1. step cpu
+	// step_cpu already advances the ticker and syncs all components
+	// (Timer, PPU, APU, SerialTransfer) internally after each instruction
 	steps := Comp.step_cpu(g.cpu)
-
-	// 2. advance master ticker
-	Comp.advance_ticker(g.ticker, steps)
-
-	// 3. sync all components
-	Comp.sync_comp_cycles(g.ticker, .Timer)
-	Comp.sync_comp_cycles(g.ticker, .Ppu)
-	Comp.sync_comp_cycles(g.ticker, .Apu)
-	Comp.sync_comp_cycles(g.ticker, .SerialTransfer)
-
-	// 4. check for vblank
-	if Comp.is_flag_set_signal(g.signal, .VBlank) {
-		// frame_buffer have new data for rendering
-		Ad.present_frame(g.ga)
-
-		// unset flag
-		Comp.unset_flag_signal(g.signal, .VBlank)
-	}
-
 	return steps, nil
 }

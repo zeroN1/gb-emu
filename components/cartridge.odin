@@ -65,7 +65,8 @@ load_boot_rom :: proc(c: ^Cartridge) -> bool {
 	buff: [256]u8
 	file, file_err := os.open(rom_abs_path, os.O_RDONLY)
 	if file_err != nil {
-		panic("could not open boot rom file")
+		log.errorf("could not open boot rom file at: %s", rom_abs_path)
+		return false
 	}
 	defer {
 		mem.delete_string(rom_path, context.allocator)

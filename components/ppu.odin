@@ -196,6 +196,12 @@ step_ppu :: proc(p: ^Ppu, delta_t: u32) {
 				if p.r.stat & 0x20 != 0 {
 					set_flag_signal(signal, .LcdStat)
 				}
+			} else if p.r.ly < 144 {
+				p.mode = .OamSearch
+				p.r.stat = (p.r.stat & 0xFC) | u8(p.mode)
+				if p.r.stat & 0x20 != 0 {
+					set_flag_signal(signal, .LcdStat)
+				}
 			}
 		}
 	}
