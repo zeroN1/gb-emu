@@ -674,21 +674,14 @@ sample_apu :: proc(a: ^Apu) -> (f32, f32) {
 stereo_panning_hpf :: proc(a: ^Apu, a_outs: ^[4]f32) -> (f32, f32) {
 	left, right: f32
 
-	// Fallback to full volume/panning if test execution hasn't initialized NR50/NR51
-	pan_left := a.panning_left if (a.panning_left != 0 || a.panning_right != 0) else u8(0x0F)
-	pan_right := a.panning_right if (a.panning_left != 0 || a.panning_right != 0) else u8(0x0F)
-	vol_left := a.master_vol_left if (a.master_vol_left != 0 || a.master_vol_right != 0) else u8(7)
-	vol_right :=
-		a.master_vol_right if (a.master_vol_left != 0 || a.master_vol_right != 0) else u8(7)
-
-	panning := (pan_left << 4) | pan_right
+	panning := (a.panning_left << 4) | a.panning_right
 	for i in 0 ..= 3 {
 		if (panning & (1 << u8(i + 4))) != 0 do left += a_outs[i]
 		if (panning & (1 << u8(i))) != 0 do right += a_outs[i]
 	}
 
-	left_mixed := (left / 4.0) * ((f32(vol_left) + 1.0) / 8.0)
-	right_mixed := (right / 4.0) * ((f32(vol_right) + 1.0) / 8.0)
+	left_mixed := (left / 4.0) * ((f32(a.master_vol_left) + 1.0) / 8.0)
+	right_mixed := (right / 4.0) * ((f32(a.master_vol_right) + 1.0) / 8.0)
 
 	if !a.enabled {
 		a.capacitor_l = 0
